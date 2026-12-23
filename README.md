@@ -100,7 +100,7 @@ Options, Voice Chat Settings, Misc Settings, About nMenu.
 | Saved Vehicles | save (model + every mod item), spawn, rename, replace, delete (KVP) | garage.rs (mods) |
 | Personal Vehicle | set, engine, lights, kick passengers, lock doors, doors, horn, alarm, blip | world/vehicle.rs |
 | Player Appearance | Ped Customization (clothes and props, by kind, take off), Saved Peds (outfits in KVP) | looks.rs, kit_cache.rs |
-| MP Ped Customization | Create Character (wardrobe side, start from preset, appearance: face, skin tone, body, eyes, brows, lashes, teeth, facial hair, hair, hairstyle, hair colour, makeup; clothes; props), save, Saved Characters (spawn, default character, rename, replace, delete) | looks.rs, kit_cache.rs, creator.rs (catalogue) |
+| MP Ped Customization | Create Character (wardrobe side, start from preset, appearance: face, skin tone, body, eyes, brows, lashes, teeth, facial hair, hair, hairstyle, hair colour, makeup; clothes; props), save, Saved Characters (spawn, default character, rename, replace, delete). The character you last saved or spawned becomes your default, and you join and respawn as it (`nmenu_disable_spawning_as_default_character` turns joining as it off) | looks.rs, kit_cache.rs, creator.rs (catalogue) |
 | Weapon Options | get all, remove all, unlimited ammo, no reload, set all ammo, refill all, spawn by name, 12 groups of weapons, each: get/equip, remove, refill, weapon mods by part | weapons.rs, weapon_mods.rs |
 | Weapon Loadouts | save, equip, equip on respawn, rename, replace, delete (KVP) | weapons.rs |
 | Time Options | freeze, presets, custom hour and minute (server-authoritative) | world.rs |

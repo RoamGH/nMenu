@@ -108,17 +108,27 @@ end
 
 -- Saved records (outfits and characters) -----------------------------------------------------------------------------
 
+-- The character you last saved or spawned is your default: you join (and respawn) as it, like an MP character.
+local function setDefault(name)
+    if S('appearance.default') == name then return end
+    nMenu.SetSetting('appearance.default', name)
+    nMenu.SaveSettings()
+end
+
 local function savedMenu(prefix, entry, clothingOnly, canApply)
     return function(menu)
         if canApply then
-            UI.Button(menu, clothingOnly and 'Wear Outfit' or 'Spawn Character', 'Put this on.', function()
+            UI.Button(menu, clothingOnly and 'Wear Outfit' or 'Spawn Character',
+                clothingOnly and 'Put this on.' or 'Become this character. It also becomes your default character.', function()
                 local ok, err = L.ApplyRecord(entry.data, clothingOnly)
                 report(ok, err, ('%s applied.'):format(entry.name))
+                if ok and not clothingOnly then setDefault(entry.name) end
             end)
         end
         if not clothingOnly then
-            UI.Check(menu, 'Set As Default Character', 'Your default character is put on again when you respawn (Misc Settings > '
-                .. 'Restore Player Appearance).', S('appearance.default') == entry.name, function(on)
+            UI.Check(menu, 'Set As Default Character', 'You join as your default character, and it\'s put on again when you '
+                .. 'respawn (Misc Settings > Restore Player Appearance). Saving or spawning a character makes it your default.',
+                S('appearance.default') == entry.name, function(on)
                     nMenu.SetSetting('appearance.default', on and entry.name or nil)
                     nMenu.SaveSettings()
                 end)
@@ -225,8 +235,9 @@ local function creatorMenu(menu)
         .. 'no face sliders.')
     UI.Disabled(menu, 'Body Shape & Height', 'Not yet supported: GTA VI\'s body sliders and height need engine memory writes '
         .. 'that Roam\'s scripting doesn\'t offer.')
-    UI.Button(menu, 'Save Character', 'Save this character.', function()
-        saveCurrent(CHAR_PREFIX, 'Character name')
+    UI.Button(menu, 'Save Character', 'Save this character. It also becomes your default character.', function()
+        local name = saveCurrent(CHAR_PREFIX, 'Character name')
+        if name then setDefault(name) end
     end)
 end
 
@@ -265,12 +276,14 @@ AddEventHandler('nMenu:respawned', function()
     if not ok then nMenu.Notify('~r~Could not restore your appearance: ' .. tostring(err)) end
 end)
 
--- The default character goes on when the player first spawns too (vMenu spawns its default MP ped on join).
+-- The default character goes on when the player joins (vMenu spawns its default MP ped on join; the convar
+-- nmenu_disable_spawning_as_default_character turns it off). It waits for the server's permissions, not a fixed time.
 AddEventHandler('nMenu:spawned', function()
     local name = S('appearance.default')
     if not name or nMenu.Config.disable_spawning_as_default_character then return end
-    Wait(3000)
-    if not (nMenu.Allowed('MiscSettings.RestoreAppearance') and S('misc.restoreappearance', true)) then return end
+    local deadline = GetGameTimer() + 15000
+    while not nMenu.PermsReady and GetGameTimer() < deadline do Wait(100) end
+    if not (nMenu.Allowed('PlayerAppearance.Customize') or nMenu.Allowed('PlayerAppearance.SpawnSaved')) then return end
     local rec = nMenu.KvpGet(CHAR_PREFIX, name)
     if rec then
         local ok, err = L.ApplyRecord(rec, false)
