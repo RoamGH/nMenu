@@ -106,42 +106,144 @@ local function wornSet()
     return set
 end
 
--- Takes off every worn piece of a clothing kind.
-local function takeOff(kind)
-    local cat = L.Catalogue()
-    local remove, any = {}, false
-    for _, item in ipairs(L.Worn(PlayerPedId()) or {}) do
-        local hit = cat.byItem[currentGender()][item]
-        if hit and hit.kind == kind then remove[item] = true any = true end
-    end
-    if not any then return nMenu.Notify('~r~You are not wearing any ' .. L.KINDS[kind]:lower() .. '.') end
-    local ok, err = L.Apply({ removeItems = remove })
-    report(ok, err, L.KINDS[kind] .. ' taken off.')
-end
-
-local function kindsMenu(kinds, canTakeOff)
+local function kindsMenu(kinds)
     return function(menu)
         if not catalogue() then return end
         local worn = wornSet()
         searchRow(menu, 'pieces')
         local any = false
         for _, kind in ipairs(kinds) do any = kindList(menu, kind, worn) or any end
-        if not any and menu._nmSearch then UI.Disabled(menu, 'No pieces match the search') end
-        if canTakeOff then
-            local labels, present = {}, {}
-            for _, kind in ipairs(kinds) do
-                if #(L.Catalogue()[currentGender()][kind] or {}) > 0 then
-                    labels[#labels + 1] = L.KINDS[kind]
-                    present[#present + 1] = kind
+        if not any then
+            UI.Disabled(menu, menu._nmSearch and 'No pieces match the search' or 'No pieces for this character')
+        end
+    end
+end
+
+-- Clothing and props by type: one list per game slot (layer). Pieces in different lists are worn together (a
+-- jacket over a T-shirt); pieces in one list replace each other. A slot the catalogue's kinds split is one list
+-- (dresses share the slot of trousers, bikini bottoms the slot of leggings). Slots not named here are listed under
+-- their kind's name.
+local SLOT_TYPES = {
+    { 0x025DD593, 'T-Shirts & Tanks', 'clothes' },
+    { 0xF3C4B861, 'Shirts & Blouses', 'clothes' },
+    { 0x106D71BA, 'Hoodies & Sweatshirts', 'clothes' },
+    { 0x022BD537, 'Jackets', 'clothes' },
+    { 0xF3D6B88D, 'Vests', 'clothes' },
+    { 0x3EDC3C10, 'Bras & Bikini Tops', 'clothes' },
+    { 0x2D09B655, 'Swimsuits & Bodysuits', 'clothes' },
+    { 0x1023711E, 'Unitards & Suits', 'clothes' },
+    { 0x7B3AF719, 'Pants, Shorts & Dresses', 'clothes' },
+    { 0x75EB6957, 'Leggings & Bikini Bottoms', 'clothes' },
+    { 0x69705384, 'Flared Leggings', 'clothes' },
+    { 0x74B680FB, 'Socks', 'clothes' },
+    { 0x85FC2386, 'Shoes', 'clothes' },
+    { 0x9FD13851, 'Body Armor', 'clothes' },
+    { 0xA037E99F, 'Hats & Caps', 'props' },
+    { 0x54C8D2BE, 'Helmets', 'props' },
+    { 0x31EF8D0C, 'Masks', 'props' },
+    { 0x671DF70D, 'Glasses', 'props' },
+    { 0x1078A25F, 'Headphones & Earbuds', 'props' },
+    { 0xA94CDCC3, 'Necklaces & Chains', 'props' },
+    { 0x01ADD2EE, 'Watches & Bangles', 'props' },
+    { 0x0C065C44, 'Bracelets', 'props' },
+    { 0x259C49AF, 'Rings', 'props' },
+    { 0xF5DA1B9E, 'Gloves', 'props' },
+}
+local PROP_KINDS = {}
+for _, kind in ipairs(L.PROPS) do PROP_KINDS[kind] = true end
+
+-- The types of one catalogue side: { slot, name, group, entries (by name) }, in SLOT_TYPES order, then unnamed slots.
+local typesOf = {}
+local function clothingTypes(g)
+    if typesOf[g] then return typesOf[g] end
+    local cat = L.Catalogue()
+    local bySlot, order, seen = {}, {}, {}
+    for _, kind in ipairs(L.CLOTHES) do order[#order + 1] = kind end
+    for _, kind in ipairs(L.PROPS) do order[#order + 1] = kind end
+    for _, kind in ipairs(order) do
+        for _, e in ipairs(cat[g][kind] or {}) do
+            local slot = L.Slot(e[1])
+            if not seen[e[1]] then
+                seen[e[1]] = true
+                local t = bySlot[slot]
+                if not t then
+                    t = { slot = slot, name = L.KINDS[kind], group = PROP_KINDS[kind] and 'props' or 'clothes', entries = {} }
+                    bySlot[slot] = t
                 end
-            end
-            if #labels > 0 then
-                UI.List(menu, 'Take Off', labels, 1, 'Take off everything of this kind. Press Enter.', nil, function(i)
-                    takeOff(present[i])
-                end)
+                t.entries[#t.entries + 1] = e
             end
         end
-        if not any and not menu._nmSearch then UI.Disabled(menu, 'No pieces for this character') end
+    end
+    local list, named = {}, {}
+    for _, st in ipairs(SLOT_TYPES) do
+        local t = bySlot[st[1]]
+        if t then
+            t.name, t.group = st[2], st[3]
+            list[#list + 1] = t
+        end
+        named[st[1]] = true
+    end
+    local rest = {}
+    for slot, t in pairs(bySlot) do
+        if not named[slot] then rest[#rest + 1] = t end
+    end
+    table.sort(rest, function(a, b) return a.name < b.name end)
+    for _, t in ipairs(rest) do list[#list + 1] = t end
+    for _, t in ipairs(list) do
+        table.sort(t.entries, function(a, b) return a[3]:lower() < b[3]:lower() end)
+    end
+    typesOf[g] = list
+    return list
+end
+
+-- Clothes and/or props ('clothes', 'props' or both), one list per type, then Take Off.
+local function typesMenu(groups)
+    local want = {}
+    for _, gname in ipairs(groups) do want[gname] = true end
+    return function(menu)
+        if not catalogue() then return end
+        local worn = wornSet()
+        searchRow(menu, 'pieces')
+        local present, any = {}, false
+        for _, t in ipairs(clothingTypes(currentGender())) do
+            if want[t.group] then
+                present[#present + 1] = t
+                local list, labels, at = {}, {}, 1
+                for _, e in ipairs(t.entries) do
+                    if found(menu, e[3], t.name) then
+                        list[#list + 1] = e
+                        labels[#labels + 1] = e[3]
+                        if worn[e[1]] and at == 1 then at = #list end
+                    end
+                end
+                if #list > 0 then
+                    any = true
+                    pieceList(menu, t.name, labels, labels, at, 'Scroll to try them on. Pieces in different lists are '
+                        .. 'worn together.', function(index)
+                            local e = list[index]
+                            if e then L.Queue({ add = L.EntryKeys(e) }) end
+                        end)
+                end
+            end
+        end
+        if not any then
+            UI.Disabled(menu, menu._nmSearch and 'No pieces match the search' or 'No pieces for this character')
+        end
+        if #present > 0 then
+            local labels = {}
+            for i, t in ipairs(present) do labels[i] = t.name end
+            UI.List(menu, 'Take Off', labels, 1, 'Take off what you wear of this type. Press Enter.', nil, function(i)
+                local t = present[i]
+                if not t then return end
+                local on = false
+                for _, item in ipairs(L.Worn(PlayerPedId()) or {}) do
+                    if L.Slot(item) == t.slot then on = true break end
+                end
+                if not on then return nMenu.Notify('~r~You are not wearing any ' .. t.name:lower() .. '.') end
+                local ok, err = L.Apply({ removeSlots = { [t.slot] = true } })
+                report(ok, err, t.name .. ' taken off.')
+            end)
+        end
     end
 end
 
@@ -230,7 +332,7 @@ nMenu.AddModule('player', 30, function(section)
                 UI.Sub(menu, 'Ped Customization', 'Change the clothes and accessories your character wears.', function(sub)
                     if not catalogue() then return end
                     genderRow(sub, function() UI.Refresh(sub) end)
-                    kindsMenu({ 'tops', 'bottoms', 'underwear', 'shoes', 'bags', 'other', 'hats', 'glasses', 'jewellery' }, true)(sub)
+                    typesMenu({ 'clothes', 'props' })(sub)
                 end)
             end
             if nMenu.Allowed('PlayerAppearance.SpawnSaved') or nMenu.Allowed('PlayerAppearance.Customize') then
@@ -442,9 +544,9 @@ local function creatorMenu(menu)
     genderRow(menu, function() UI.Refresh(menu) end)
     searchRow(menu, 'presets')
     presetList(menu)
-    UI.Sub(menu, 'Appearance', 'Face, skin, eyes, hair, facial hair and makeup.', kindsMenu(L.APPEARANCE, false))
-    UI.Sub(menu, 'Clothes', 'Tops, bottoms, underwear, shoes and bags.', kindsMenu(L.CLOTHES, true))
-    UI.Sub(menu, 'Props', 'Hats, glasses and jewellery.', kindsMenu(L.PROPS, true))
+    UI.Sub(menu, 'Appearance', 'Face, skin, eyes, hair, facial hair and makeup.', kindsMenu(L.APPEARANCE))
+    UI.Sub(menu, 'Clothes', 'Tops, jackets, bottoms, swimwear, socks and shoes, by type.', typesMenu({ 'clothes' }))
+    UI.Sub(menu, 'Props', 'Hats, helmets, masks, glasses, headphones, jewellery and gloves, by type.', typesMenu({ 'props' }))
     UI.Disabled(menu, 'Face Shape', 'Not available: GTA VI faces are whole head pieces (pick one under Appearance); there are '
         .. 'no face sliders.')
     UI.Sub(menu, 'Body', 'Skin tone, body pieces, build and body controls.', bodyMenu)

@@ -174,6 +174,73 @@ local function ensureKit(item)
     return known(item)
 end
 
+-- The wardrobe record (the trainer's sync_appearance) ---------------------------------------------------------------
+-- The game keeps each story character's appearance in its wardrobe (persistent character outfit 0x3DB5F65A) and puts
+-- it back on that character's ped. Roam's player ped is still Lucia's or Jason's to the game, so an appearance that
+-- only lives on the ped gets reset to the stored one; after each change the worn appearance (no clothing) is stored.
+
+local APPEARANCE_SLOT = 0x3DB5F65A
+local STORY = { [0xD058819F] = true, [0x072B3FF4] = true } -- Lucia, Jason
+
+local function storyCharacter(ped)
+    local ok, ref = pcall(_GetPerscharIndexFromPedIndex, ped)
+    if not ok or not ref or ref == 0 then return nil end
+    local ok2, h = pcall(_GetPerscharInfoHash, ref)
+    if not ok2 then return nil end
+    h = nMenu.U32(h)
+    if STORY[h] then return h end
+end
+
+local function isGarment(item)
+    local hit = cat.byItem.female[item] or cat.byItem.male[item]
+    return hit ~= nil and L.IsClothing(hit.kind)
+end
+
+local function sortedSet(list)
+    local t = {}
+    for _, v in ipairs(list or {}) do t[#t + 1] = v end
+    table.sort(t)
+    return table.concat(t, ',')
+end
+
+-- Stores the worn appearance as the story character's wardrobe appearance. Returns true (also when there's nothing
+-- to do), or nil and a message.
+local function syncWardrobe(ped)
+    local character = storyCharacter(ped)
+    if not character then return true end
+    local c = newCollection()
+    if not c then return nil, 'the game gave no outfit collection' end
+    local function fail(msg) release({ c }) return nil, msg end
+    if not _CopyAppearanceOfPedToOutfitCollection(ped, c) then return fail('could not copy your appearance') end
+    -- Never store clothing as appearance (some builds return worn pieces in the appearance copy).
+    for _, item in ipairs(items(c) or {}) do
+        if isGarment(item) then
+            if not _RemoveOutfitCollectionItem(c, item) then return fail('clothing in the appearance copy') end
+        end
+    end
+    local keys = items(c)
+    if not keys then return fail('could not read your appearance') end
+    -- A partial copy (no face or body) must not replace a complete record.
+    local slots = {}
+    for _, item in ipairs(keys) do slots[L.Slot(item)] = true end
+    for _, kind in ipairs({ 'heads', 'bodyuppers', 'bodylowers' }) do
+        if not slots[cat.slots[kind]] then return fail('incomplete appearance (' .. L.KINDS[kind]:lower() .. ')') end
+    end
+    local want = sortedSet(keys)
+    local function stored()
+        local h = _GetHandleOfPerscharOutfit(character, APPEARANCE_SLOT) -- the character's; never edited or released
+        if not h or (h & 0xFFFF) == 0xFFFF then return nil end
+        return sortedSet(items(h))
+    end
+    if stored() == want then release({ c }) return true end
+    if not _CopyOutfitCollectionToPerscharOutfit(character, c, APPEARANCE_SLOT) then
+        return fail('the game refused the wardrobe update')
+    end
+    release({ c })
+    if stored() ~= want then return nil, 'the wardrobe read back different' end
+    return true
+end
+
 -- Transactions -------------------------------------------------------------------------------------------------------
 
 local busy = false
@@ -244,6 +311,11 @@ function L.Apply(edit)
             end
         end
         release(held)
+        local synced, serr = syncWardrobe(ped)
+        if not synced then
+            nMenu.Notify('~r~Your look is on, but the game\'s wardrobe wasn\'t updated (' .. tostring(serr)
+                .. '); the game may put your old appearance back.')
+        end
         return true
     end)
     busy = false
