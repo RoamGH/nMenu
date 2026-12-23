@@ -45,7 +45,7 @@ local function weaponMenu(menu, w)
         local mods = parts[part]
         local labels = { 'Default' }
         local at = 1
-        local holding = has and select(2, GetCurrentPedWeapon(ped, 0, false)) == w.hash
+        local holding = has and nMenu.U32(select(2, GetCurrentPedWeapon(ped, 0, false))) == w.hash
         for i, m in ipairs(mods) do
             labels[#labels + 1] = m.label
             if holding and W.ModOn(ped, m.hash) then at = i + 1 end
