@@ -48,7 +48,12 @@ end
 function nMenu.DrivenVehicle(ped)
     ped = ped or PlayerPedId()
     local veh = nMenu.Vehicle(ped)
-    if veh ~= 0 and GetPedInVehicleSeat(veh, -1) == ped then return veh end
+    if veh == 0 then return 0 end
+    -- Seat -1 is the driver's in cars; GTA VI's bikes (and some others) number their driver seat differently, so the
+    -- vehicle's own driver seat (_GET_DRIVER_SEAT_INDEX) counts too.
+    if GetPedInVehicleSeat(veh, -1) == ped then return veh end
+    local ok, seat = pcall(_GetDriverSeatIndex, veh)
+    if ok and type(seat) == 'number' and seat ~= -1 and GetPedInVehicleSeat(veh, seat) == ped then return veh end
     return 0
 end
 

@@ -58,6 +58,17 @@ function L.Catalogue()
     end
     cat.cosmeticSet = {}
     for _, item in ipairs(d.cosmetic or {}) do cat.cosmeticSet[item] = true end
+    -- Makeup is worn as its kits: most catalogue looks are sets of several (lips, eyes, blush...), and those kits
+    -- aren't catalogue pieces of their own. Every makeup kit is a cosmetic item; its state comes from its look.
+    cat.cosmeticState = {}
+    for _, g in ipairs({ 'female', 'male' }) do
+        for _, e in ipairs(d[g].makeup or {}) do
+            local set = d.sets[tostring(e[1])]
+            for _, k in ipairs(set or { { e[1], e[2] } }) do
+                if cat.cosmeticState[k[1]] == nil then cat.cosmeticState[k[1]] = k[2] end
+            end
+        end
+    end
     -- The 35 body and face shape controls: each option is a kit in the control's own layer (state 0x44E21C90, the
     -- catalogue's state index 0), at the game's own steps. Only the trainer's extended range needs engine memory.
     cat.sliderOf = {}
@@ -379,16 +390,19 @@ function L.Gender(ped)
 end
 
 -- A record of the worn look, as nMenu saves characters and outfits: the catalogue pieces worn (item and state
--- index): one per appearance kind, every clothing piece (tops can be several layers), the makeup, and the body and
--- face shape controls (version 3). Pieces outside the catalogue aren't recorded.
+-- index): one per appearance kind, every clothing piece (tops can be several layers), the makeup kits (version 4:
+-- each worn makeup kit; earlier versions missed the kits of makeup sets), and the body and face shape controls
+-- (version 3). Pieces outside the catalogue aren't recorded.
 function L.Snapshot(gender, ped)
     if not L.Catalogue() then return nil end
     gender = gender or L.Gender(ped)
-    local rec = { version = 3, gender = gender, pieces = {}, clothes = {}, makeup = {}, shape = {} }
+    local rec = { version = 4, gender = gender, pieces = {}, clothes = {}, makeup = {}, shape = {} }
     for _, item in ipairs(L.Worn(ped or PlayerPedId()) or {}) do
         local hit = cat.byItem[gender][item]
         if cat.sliderOf[item] then
             table.insert(rec.shape, item)
+        elseif cat.cosmeticSet[item] then
+            table.insert(rec.makeup, { item, cat.cosmeticState[item] or 0 })
         elseif hit then
             local e = cat[gender][hit.kind][hit.index]
             if hit.kind == 'makeup' then
@@ -423,19 +437,21 @@ end
 function L.ApplyRecord(rec, clothingOnly)
     if not L.Catalogue() or type(rec) ~= 'table' or type(rec.pieces) ~= 'table' then return nil, 'Invalid record.' end
     local gender = rec.gender == 'male' and 'male' or 'female'
-    local keys = {}
-    local function add(piece)
+    local keys, makeup = {}, {}
+    local function add(piece, into)
+        into = into or keys
         if type(piece) ~= 'table' or not piece[1] then return end
         local set = cat.sets[tostring(piece[1])]
         if set then
-            for _, k in ipairs(set) do keys[#keys + 1] = L.Key(k[1], k[2]) end
+            for _, k in ipairs(set) do into[#into + 1] = L.Key(k[1], k[2]) end
         else
-            keys[#keys + 1] = L.Key(piece[1], piece[2])
+            into[#into + 1] = L.Key(piece[1], piece[2])
         end
     end
     if not clothingOnly then
         for kind, piece in pairs(rec.pieces) do if L.KINDS[kind] then add(piece) end end
-        for _, piece in ipairs(rec.makeup or {}) do add(piece) end
+        -- Makeup kits all go on (they aren't deduplicated by slot like the rest).
+        for _, piece in ipairs(rec.makeup or {}) do add(piece, makeup) end
         for _, item in ipairs(rec.shape or {}) do
             if cat.sliderOf[item] then keys[#keys + 1] = L.Key(item, 0) end
         end
@@ -444,14 +460,18 @@ function L.ApplyRecord(rec, clothingOnly)
     -- Two pieces can't share a slot: the last one wins.
     local bySlot = {}
     for _, key in ipairs(keys) do bySlot[L.Slot(key)] = key end
-    local edit = { add = {}, removeSlots = {}, clearCosmetic = not clothingOnly and #(rec.makeup or {}) > 0 }
+    -- The old makeup comes off when the record has makeup, and (version 4, which records makeup reliably) when it has
+    -- none: a character saved without makeup is put on without it.
+    local version = tonumber(rec.version) or 0
+    local edit = { add = {}, removeSlots = {}, clearCosmetic = not clothingOnly and (#makeup > 0 or version >= 4) }
     for _, key in pairs(bySlot) do edit.add[#edit.add + 1] = key end
+    for _, key in ipairs(makeup) do edit.add[#edit.add + 1] = key end
     for s in pairs(L.ClothingSlots(gender)) do
         if not bySlot[s] then edit.removeSlots[s] = true end
     end
     -- A character saved with its body controls (version 3) clears the controls it doesn't have; older records leave
     -- the worn ones alone.
-    if not clothingOnly and (tonumber(rec.version) or 0) >= 3 then
+    if not clothingOnly and version >= 3 then
         for layer in pairs(cat.shapeLayers) do
             if not bySlot[layer] then edit.removeSlots[layer] = true end
         end
