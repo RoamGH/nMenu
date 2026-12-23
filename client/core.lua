@@ -272,15 +272,8 @@ function UI.Menu(title, subtitle)
 end
 
 -- A submenu under `parent`. `onOpen(menu)` (optional) fills it each time it opens (it starts empty then).
-function UI.Sub(parent, text, description, onOpen)
-    local sub = UI.pool:AddSubMenu(parent, text, description or '')
-    hook(sub)
-    sub._nmOnOpen = onOpen
-    return sub, parent.Items[#parent.Items]
-end
-
--- A submenu for dynamic menus: made once per `key` and bound again each time the parent is filled, so rebuilding a
--- list (players, saved vehicles) doesn't make new menus every time.
+-- Submenus are made once per parent and name, then bound again whenever the parent is filled, so menus that rebuild
+-- each time they open (most of nMenu's) don't make new menus every time (each would be a new native menu).
 local cached = {}
 function UI.CachedSub(parent, key, text, description, onOpen)
     local sub = cached[key]
@@ -295,6 +288,10 @@ function UI.CachedSub(parent, key, text, description, onOpen)
     parent:AddItem(item)
     parent:BindMenuToItem(sub, item)
     return sub, item
+end
+
+function UI.Sub(parent, text, description, onOpen)
+    return UI.CachedSub(parent, tostring(parent) .. '|' .. tostring(text), text, description, onOpen)
 end
 
 function UI.Button(menu, text, description, fn, right)
@@ -391,6 +388,7 @@ end
 -- A category submenu, only when it would hold something (vMenu leaves empty categories out).
 local function category(section, text, description)
     local sub = UI.Sub(mainMenu, text, description)
+    sub:Clear()
     buildInto(sub, section, -math.huge, math.huge)
     if #sub.Items == 0 then
         mainMenu:RemoveItemAt(#mainMenu.Items)

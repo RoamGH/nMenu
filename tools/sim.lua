@@ -395,8 +395,13 @@ end
 local main
 for _, m in ipairs(C.nMenu.UI.pool.Menus) do if m._Subtitle == 'Main Menu' then main = m end end
 if main then walk(main, 0, 'Main Menu') else fail('client', 'no main menu') end
--- Ticks with every toggle on (the held options run their per-frame code).
-for k in pairs({}) do end
+-- Opening everything again must not make new menus (each would be a new native menu in Roam).
+local before = #C.nMenu.UI.pool.Menus
+visited = {}
+if main then walk(main, 0, 'Main Menu (again)') end
+if #C.nMenu.UI.pool.Menus ~= before then
+    fail('client', ('reopening the menus made %d new menus'):format(#C.nMenu.UI.pool.Menus - before))
+end
 tick(300)
 notes[#notes + 1] = ('client: %d menus opened, %d item handlers run'):format(menusOpened, itemsUsed)
 
