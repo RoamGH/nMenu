@@ -395,10 +395,13 @@ end
 local main
 for _, m in ipairs(C.nMenu.UI.pool.Menus) do if m._Subtitle == 'Main Menu' then main = m end end
 if main then walk(main, 0, 'Main Menu') else fail('client', 'no main menu') end
--- Opening everything again must not make new menus (each would be a new native menu in Roam).
-local before = #C.nMenu.UI.pool.Menus
+-- Opening everything again must not make new menus (each would be a new native menu in Roam). The second walk can
+-- still open menus of entries the first one saved (an outfit saved under a test name), so the third is the check.
 visited = {}
 if main then walk(main, 0, 'Main Menu (again)') end
+local before = #C.nMenu.UI.pool.Menus
+visited = {}
+if main then walk(main, 0, 'Main Menu (third)') end
 if #C.nMenu.UI.pool.Menus ~= before then
     fail('client', ('reopening the menus made %d new menus'):format(#C.nMenu.UI.pool.Menus - before))
 end

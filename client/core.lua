@@ -287,7 +287,12 @@ local function hook(menu)
     menu.OnSliderChange = function(_, item, index) run(item._nmChange, index, item) end
     menu.OnSliderSelect = function(_, item, index) run(item._nmListSelect, index, item) end
     menu.OnMenuChanged = function(_, newMenu, forward)
-        if forward and newMenu._nmOnOpen then UI.Refresh(newMenu) end
+        -- _nmEntered: the builder runs because the player went into the menu (not a refresh from inside it).
+        if forward and newMenu._nmOnOpen then
+            newMenu._nmEntered = true
+            UI.Refresh(newMenu)
+            newMenu._nmEntered = nil
+        end
     end
     menu.OnMenuClosed = function(m) if m._nmOnClose then run(m._nmOnClose, m) end end
     return menu

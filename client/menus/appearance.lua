@@ -267,7 +267,50 @@ local function setDefault(name)
     nMenu.SaveSettings()
 end
 
-local function savedMenu(prefix, entry, clothingOnly, canApply)
+local creatorMenu -- (menu, editing): Create Character, or editing a saved character (below)
+
+-- Saves the current look over a saved entry.
+local function saveOver(prefix, entry, clothingOnly)
+    local rec = L.Snapshot(currentGender())
+    if not rec then return nMenu.Notify('~r~Could not read your look.') end
+    nMenu.KvpSave(prefix, entry.name, rec)
+    entry.data = rec
+    nMenu.Notify(('Saved %s.'):format(entry.name))
+    if not clothingOnly then setDefault(entry.name) end
+end
+
+-- Editing a saved entry: entering the menu puts it on (a character becomes you; an outfit is worn over your current
+-- face), then the creator's or the wardrobe's lists change it and Save Changes writes it back.
+local function editMenu(prefix, entry, clothingOnly)
+    return function(sub)
+        if clothingOnly then
+            if not catalogue() then return end
+            genderRow(sub, function() UI.Refresh(sub) end)
+            typesMenu({ 'clothes', 'props' })(sub)
+            UI.Button(sub, 'Save Changes', 'Save what you are wearing as ' .. entry.name .. '.', function()
+                saveOver(prefix, entry, true)
+            end)
+        else
+            creatorMenu(sub, entry)
+        end
+        if not sub._nmEntered then return end
+        if not clothingOnly and type(entry.data) == 'table' then
+            gender = entry.data.gender == 'male' and 'male' or 'female'
+        end
+        CreateThread(function()
+            local ok, err = L.ApplyRecord(entry.data, clothingOnly)
+            report(ok, err, ('Editing %s. Save Changes keeps what you change.'):format(entry.name))
+            if ok then UI.Refresh(sub) end
+        end)
+    end
+end
+
+local function savedMenu(prefix, entry, clothingOnly, canApply, list)
+    -- Back to the list of saved entries, rebuilt (after a rename or delete).
+    local function backToList(menu)
+        menu:GoBack()
+        if list then UI.Refresh(list) end
+    end
     return function(menu)
         if canApply then
             UI.Button(menu, clothingOnly and 'Wear Outfit' or 'Spawn Character',
@@ -277,6 +320,13 @@ local function savedMenu(prefix, entry, clothingOnly, canApply)
                 if ok and not clothingOnly then setDefault(entry.name) end
             end)
         end
+        if nMenu.Allowed('PlayerAppearance.Customize') then
+            UI.CachedSub(menu, (clothingOnly and 'outfit-edit:' or 'mpped-edit:') .. entry.name,
+                clothingOnly and 'Edit Outfit' or 'Edit Character',
+                clothingOnly and 'Wear this outfit and change it. Save Changes writes it back.'
+                    or 'Become this character and change it. Save Changes writes it back.',
+                editMenu(prefix, entry, clothingOnly))
+        end
         if not clothingOnly then
             UI.Check(menu, 'Set As Default Character', 'You join as your default character, and it\'s put on again when you '
                 .. 'respawn (Misc Settings > Restore Player Appearance). Saving or spawning a character makes it your default.',
@@ -285,7 +335,14 @@ local function savedMenu(prefix, entry, clothingOnly, canApply)
                     nMenu.SaveSettings()
                 end)
         end
-        UI.Button(menu, 'Rename', '', function()
+        UI.Button(menu, 'Clone', 'Save a copy of this under a new name.', function()
+            local name = nMenu.AskNewName(prefix, 'Name for the copy of ' .. entry.name, entry.name .. ' 2')
+            if not name then return end
+            nMenu.KvpSave(prefix, name, entry.data)
+            nMenu.Notify(('Copied %s as %s.'):format(entry.name, name))
+            if list then UI.Refresh(list) end
+        end)
+        UI.Button(menu, 'Rename', 'Give this a new name.', function()
             local name = nMenu.AskNewName(prefix, 'New name for ' .. entry.name, entry.name)
             if not name then return end
             nMenu.KvpSave(prefix, name, entry.data)
@@ -294,19 +351,19 @@ local function savedMenu(prefix, entry, clothingOnly, canApply)
                 nMenu.SetSetting('appearance.default', name)
                 nMenu.SaveSettings()
             end
-            UI.pool:CloseAllMenus()
+            nMenu.Notify(('Renamed %s to %s.'):format(entry.name, name))
+            backToList(menu)
         end)
         UI.Confirm(UI.Button(menu, 'Replace With Current Look', 'Save your current look over this one.'), 'replace ' .. entry.name,
-            function()
-                local rec = L.Snapshot(currentGender())
-                if not rec then return nMenu.Notify('~r~Could not read your look.') end
-                nMenu.KvpSave(prefix, entry.name, rec)
-                entry.data = rec
-                nMenu.Notify('Saved.')
-            end)
+            function() saveOver(prefix, entry, clothingOnly) end)
         UI.Confirm(UI.Button(menu, '~r~Delete', 'This can not be undone!'), 'delete ' .. entry.name, function()
             nMenu.KvpDelete(prefix, entry.name)
-            UI.pool:CloseAllMenus()
+            if not clothingOnly and S('appearance.default') == entry.name then
+                nMenu.SetSetting('appearance.default', nil)
+                nMenu.SaveSettings()
+            end
+            nMenu.Notify(('Deleted %s.'):format(entry.name))
+            backToList(menu)
         end)
     end
 end
@@ -344,7 +401,7 @@ nMenu.AddModule('player', 30, function(section)
                     end
                     for _, entry in ipairs(nMenu.KvpList(OUTFIT_PREFIX)) do
                         UI.CachedSub(sub, 'outfit:' .. entry.name, entry.name, 'A saved outfit.',
-                            savedMenu(OUTFIT_PREFIX, entry, true, nMenu.Allowed('PlayerAppearance.SpawnSaved')))
+                            savedMenu(OUTFIT_PREFIX, entry, true, nMenu.Allowed('PlayerAppearance.SpawnSaved'), sub))
                     end
                 end)
             end
@@ -539,7 +596,7 @@ local function bodyMenu(menu)
         .. 'engine memory writes that Roam\'s scripting doesn\'t offer.')
 end
 
-local function creatorMenu(menu)
+creatorMenu = function(menu, editing)
     if not catalogue() then return end
     genderRow(menu, function() UI.Refresh(menu) end)
     searchRow(menu, 'presets')
@@ -550,10 +607,15 @@ local function creatorMenu(menu)
     UI.Disabled(menu, 'Face Shape', 'Not available: GTA VI faces are whole head pieces (pick one under Appearance); there are '
         .. 'no face sliders.')
     UI.Sub(menu, 'Body', 'Skin tone, body pieces, build and body controls.', bodyMenu)
-    UI.Button(menu, 'Save Character', 'Save this character. It also becomes your default character.', function()
-        local name = saveCurrent(CHAR_PREFIX, 'Character name')
-        if name then setDefault(name) end
-    end)
+    if editing then
+        UI.Button(menu, 'Save Changes', ('Save this look as %s. It also becomes your default character.'):format(editing.name),
+            function() saveOver(CHAR_PREFIX, editing, false) end)
+    end
+    UI.Button(menu, editing and 'Save As New Character' or 'Save Character',
+        'Save this character under a new name. It also becomes your default character.', function()
+            local name = saveCurrent(CHAR_PREFIX, 'Character name')
+            if name then setDefault(name) end
+        end)
 end
 
 nMenu.AddModule('player', 40, function(section)
@@ -566,7 +628,7 @@ nMenu.AddModule('player', 40, function(section)
             for _, entry in ipairs(nMenu.KvpList(CHAR_PREFIX)) do
                 UI.CachedSub(sub, 'mpped:' .. entry.name, entry.name, S('appearance.default') == entry.name
                     and 'Your default character.' or 'A saved character.',
-                    savedMenu(CHAR_PREFIX, entry, false, nMenu.Allowed('PlayerAppearance.SpawnSaved')))
+                    savedMenu(CHAR_PREFIX, entry, false, nMenu.Allowed('PlayerAppearance.SpawnSaved'), sub))
             end
             if #sub.Items == 0 then UI.Disabled(sub, 'No saved characters') end
         end)
