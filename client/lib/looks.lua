@@ -58,6 +58,17 @@ function L.Catalogue()
     end
     cat.cosmeticSet = {}
     for _, item in ipairs(d.cosmetic or {}) do cat.cosmeticSet[item] = true end
+    -- The 35 body and face shape controls: each option is a kit in the control's own layer (state 0x44E21C90, the
+    -- catalogue's state index 0), at the game's own steps. Only the trainer's extended range needs engine memory.
+    cat.sliderOf = {}
+    cat.shapeLayers = {}
+    for si, sl in ipairs(d.sliders or {}) do
+        cat.shapeLayers[sl.layer] = true
+        for oi, item in ipairs(sl.options) do
+            cat.sliderOf[item] = { slider = si, option = oi }
+            cat.slotOf[item] = sl.layer
+        end
+    end
     cat.models = {}
     for i, m in ipairs(d.npc.models or {}) do cat.models[i] = math.tointeger(tonumber(m)) end
     return cat
@@ -282,15 +293,17 @@ function L.Gender(ped)
 end
 
 -- A record of the worn look, as nMenu saves characters and outfits: the catalogue pieces worn (item and state
--- index): one per appearance kind, every clothing piece (tops can be several layers), and the makeup. Pieces outside
--- the catalogue aren't recorded.
+-- index): one per appearance kind, every clothing piece (tops can be several layers), the makeup, and the body and
+-- face shape controls (version 3). Pieces outside the catalogue aren't recorded.
 function L.Snapshot(gender, ped)
     if not L.Catalogue() then return nil end
     gender = gender or L.Gender(ped)
-    local rec = { version = 2, gender = gender, pieces = {}, clothes = {}, makeup = {} }
+    local rec = { version = 3, gender = gender, pieces = {}, clothes = {}, makeup = {}, shape = {} }
     for _, item in ipairs(L.Worn(ped or PlayerPedId()) or {}) do
         local hit = cat.byItem[gender][item]
-        if hit then
+        if cat.sliderOf[item] then
+            table.insert(rec.shape, item)
+        elseif hit then
             local e = cat[gender][hit.kind][hit.index]
             if hit.kind == 'makeup' then
                 table.insert(rec.makeup, { e[1], e[2] })
@@ -337,6 +350,9 @@ function L.ApplyRecord(rec, clothingOnly)
     if not clothingOnly then
         for kind, piece in pairs(rec.pieces) do if L.KINDS[kind] then add(piece) end end
         for _, piece in ipairs(rec.makeup or {}) do add(piece) end
+        for _, item in ipairs(rec.shape or {}) do
+            if cat.sliderOf[item] then keys[#keys + 1] = L.Key(item, 0) end
+        end
     end
     for _, piece in ipairs(rec.clothes or {}) do add(piece) end
     -- Two pieces can't share a slot: the last one wins.
@@ -347,7 +363,63 @@ function L.ApplyRecord(rec, clothingOnly)
     for s in pairs(L.ClothingSlots(gender)) do
         if not bySlot[s] then edit.removeSlots[s] = true end
     end
+    -- A character saved with its body controls (version 3) clears the controls it doesn't have; older records leave
+    -- the worn ones alone.
+    if not clothingOnly and (tonumber(rec.version) or 0) >= 3 then
+        for layer in pairs(cat.shapeLayers) do
+            if not bySlot[layer] then edit.removeSlots[layer] = true end
+        end
+    end
     return L.Apply(edit)
+end
+
+-- Body (the trainer's "Skin tone & build") --------------------------------------------------------------------------
+
+local BODY_KINDS = { 'bodyuppers', 'bodylowers' }
+L.BODY_KINDS = BODY_KINDS
+
+-- The catalogue entry of `kind` the player wears, if any.
+function L.WornEntry(gender, kind, worn)
+    for _, item in ipairs(worn or L.Worn(PlayerPedId()) or {}) do
+        local hit = cat.byItem[gender][item]
+        if hit and hit.kind == kind then return cat[gender][kind][hit.index] end
+    end
+end
+
+-- A piece's tone number (1-6, 0 unknown), and its tone name.
+function L.ToneOf(entry) return entry and entry[5] or 0 end
+function L.ToneName(tone) return cat.tones[tone] or 'Unknown' end
+
+-- The body pieces that give both body layers `tone`, keeping the closest variants (trainer match_body: same model,
+-- then same normal map). A layer already in that tone stays. Returns the keys to put on, or nil and a message.
+function L.MatchBody(gender, tone, worn)
+    worn = worn or L.Worn(PlayerPedId()) or {}
+    local keys = {}
+    for _, kind in ipairs(BODY_KINDS) do
+        local current = L.WornEntry(gender, kind, worn)
+        if L.ToneOf(current) ~= tone then
+            local best, bestScore
+            for _, e in ipairs(cat[gender][kind] or {}) do
+                if e[5] == tone then
+                    local score = 0
+                    if current and current[7] and current[7] ~= '0000000000000000' and current[7] == e[7] then score = score + 4 end
+                    if current and current[8] and current[8] ~= '0000000000000000' and current[8] == e[8] then score = score + 2 end
+                    if not bestScore or score > bestScore then best, bestScore = e, score end
+                end
+            end
+            if not best then return nil, ('No %s in the %s tone.'):format(L.KINDS[kind]:lower(), L.ToneName(tone)) end
+            keys[#keys + 1] = L.Key(best[1], best[2])
+        end
+    end
+    return keys
+end
+
+-- The shape keys of a build, and every shape layer (a build replaces all the controls).
+function L.BuildEdit(build)
+    local edit = { add = {}, removeSlots = {} }
+    for layer in pairs(cat.shapeLayers) do edit.removeSlots[layer] = true end
+    for _, item in ipairs(build.items or {}) do edit.add[#edit.add + 1] = L.Key(item, 0) end
+    return edit
 end
 
 AddEventHandler('onResourceStop', function(name)

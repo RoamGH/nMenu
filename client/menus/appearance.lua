@@ -224,6 +224,150 @@ local function presetList(menu)
         end)
 end
 
+-- Body (the trainer's "Skin tone & build", without its extended range): the worn tones, matching both body layers to
+-- the face or to a chosen tone, the body pieces sorted by tone, a build, and the 35 body controls at the game's own
+-- steps. Everything goes on as wardrobe kits; nothing here writes engine memory.
+local bodyFilter = 1 -- 1 any, 2..#groups+1 a group, #groups+2 not tagged
+
+local function bodyFilterMatches(mask, tag)
+    local cat = L.Catalogue()
+    local n = #cat.groups
+    if bodyFilter == 1 then return true end
+    if bodyFilter == n + 2 then return (mask or 0) == 0 and (tag == nil or tag == '') end
+    local group = cat.groups[bodyFilter - 1]
+    if tag ~= nil then return tag == group end
+    return ((mask or 0) >> (bodyFilter - 2)) & 1 == 1
+end
+
+local function bodyPieceList(menu, kind, worn)
+    local cat = L.Catalogue()
+    local list = {}
+    for _, e in ipairs(cat[currentGender()][kind] or {}) do
+        if bodyFilterMatches(e[6]) then list[#list + 1] = e end
+    end
+    if #list == 0 then return UI.Disabled(menu, L.KINDS[kind], 'No pieces match the ethnicity filter.') end
+    table.sort(list, function(a, b)
+        local ta, tb = a[5] ~= 0 and a[5] or 99, b[5] ~= 0 and b[5] or 99
+        if ta ~= tb then return ta < tb end
+        return a[3]:lower() < b[3]:lower()
+    end)
+    local labels, at = {}, 1
+    for i, e in ipairs(list) do
+        labels[i] = ('%s (%s)'):format(e[3], e[5] ~= 0 and L.ToneName(e[5]) or 'tone unknown')
+        if worn[e[1]] and at == 1 then at = i end
+    end
+    UI.List(menu, L.KINDS[kind], labels, at, ('%d pieces, lightest tone first. Scroll to try them on.'):format(#list),
+        function(index)
+            local e = list[index]
+            if e then L.Queue(L.EntryEdit(kind, e)) end
+        end)
+end
+
+local function controlsMenu(groupName, names)
+    return function(menu)
+        local cat = L.Catalogue()
+        local worn = wornSet()
+        for si, sl in ipairs(cat.sliders) do
+            local prefix = sl.name:match('^([^:]+):')
+            if names[prefix] then
+                local labels, at = { 'Own' }, 1
+                for oi, amount in ipairs(sl.amounts) do
+                    labels[#labels + 1] = ('%+.1f'):format(amount)
+                    if worn[sl.options[oi]] then at = oi + 1 end
+                end
+                local label = sl.name:gsub('^[^:]+:%s*', '')
+                label = label:sub(1, 1):upper() .. label:sub(2)
+                UI.List(menu, label, labels, at, ('%s. "Own" takes this control off.'):format(sl.name), function(index)
+                    if index == 1 then
+                        L.Queue({ removeSlots = { [sl.layer] = true } })
+                    else
+                        L.Queue({ add = { L.Key(sl.options[index - 1], 0) } })
+                    end
+                end)
+            end
+        end
+        if #menu.Items == 0 then UI.Disabled(menu, 'No ' .. groupName:lower() .. ' controls') end
+    end
+end
+
+local function bodyMenu(menu)
+    local cat = catalogue()
+    if not cat then return end
+    local g = currentGender()
+    local wornList = L.Worn(PlayerPedId()) or {}
+    local worn = {}
+    for _, item in ipairs(wornList) do worn[item] = true end
+    local face = L.WornEntry(g, 'heads', wornList)
+    local upper = L.WornEntry(g, 'bodyuppers', wornList)
+    local lower = L.WornEntry(g, 'bodylowers', wornList)
+    local function name(e) return e and L.ToneName(L.ToneOf(e)) or 'None' end
+
+    UI.Disabled(menu, 'Worn Tones', 'Your face, upper body and lower body tones.',
+        ('%s / %s / %s'):format(name(face), name(upper), name(lower)))
+    local faceTone = L.ToneOf(face)
+    UI.Button(menu, 'Match Body To Face', faceTone ~= 0
+        and ('Change both body layers to your face\'s tone (%s), keeping the closest variants.'):format(L.ToneName(faceTone))
+        or 'Your face\'s tone is unknown.', function()
+            if faceTone == 0 then return nMenu.Notify('~r~Your face\'s tone is unknown.') end
+            local keys, err = L.MatchBody(g, faceTone)
+            if not keys then return report(nil, err) end
+            if #keys == 0 then return nMenu.Notify('Your body already matches your face.') end
+            local ok, e = L.Apply({ add = keys })
+            report(ok, e, 'Body matched to your face (' .. L.ToneName(faceTone) .. ').')
+            UI.Refresh(menu)
+        end)
+    UI.List(menu, 'Body Tone', cat.tones, L.ToneOf(upper) ~= 0 and L.ToneOf(upper) or 1,
+        'Press Enter to change both body layers to this tone, keeping the closest variants.', nil, function(i)
+            local keys, err = L.MatchBody(g, i)
+            if not keys then return report(nil, err) end
+            if #keys == 0 then return nMenu.Notify('Your body is already ' .. L.ToneName(i) .. '.') end
+            local ok, e = L.Apply({ add = keys })
+            report(ok, e, 'Body tone: ' .. L.ToneName(i) .. '.')
+            UI.Refresh(menu)
+        end)
+
+    local filters = { 'Any' }
+    for _, group in ipairs(cat.groups) do filters[#filters + 1] = group end
+    filters[#filters + 1] = 'Not tagged'
+    UI.List(menu, 'Ethnicity', filters, bodyFilter, 'Filters the body pieces and builds below.', function(i)
+        bodyFilter = i
+        UI.Refresh(menu)
+    end)
+    bodyPieceList(menu, 'bodyuppers', worn)
+    bodyPieceList(menu, 'bodylowers', worn)
+
+    local builds = {}
+    for _, b in ipairs(cat.builds[g] or {}) do
+        if bodyFilterMatches(0, b.tag) then builds[#builds + 1] = b end
+    end
+    if #builds > 0 then
+        local labels = {}
+        for i, b in ipairs(builds) do labels[i] = (b.tag ~= '' and (b.tag .. ': ') or '') .. b.name end
+        UI.List(menu, 'Build', labels, 1, ('%d builds. Press Enter to use one: it replaces all your body controls.')
+            :format(#builds), nil, function(i)
+                local ok, err = L.Apply(L.BuildEdit(builds[i]))
+                report(ok, err, 'Build applied: ' .. builds[i].name .. '.')
+            end)
+    else
+        UI.Disabled(menu, 'Build', 'No builds match the ethnicity filter.')
+    end
+
+    UI.Sub(menu, 'Body Controls', 'Shape, muscle and weight, at the game\'s own steps.', function(sub)
+        UI.Sub(sub, 'Shape', 'Butt, chest, hip and thigh.', controlsMenu('Shape', { Butt = true, Chest = true, Hip = true, Thigh = true }))
+        UI.Sub(sub, 'Muscle', 'Muscle definition by body part.', controlsMenu('Muscle', { Muscle = true }))
+        UI.Sub(sub, 'Weight', 'Weight by body part.', controlsMenu('Weight', { Weight = true }))
+        UI.Sub(sub, 'Other', 'Controls the game doesn\'t name.', controlsMenu('Other', { Other = true }))
+        UI.Confirm(UI.Button(sub, '~r~Reset Body Controls', 'Take every body control off.'), 'reset body controls', function()
+            local edit = { removeSlots = {} }
+            for layer in pairs(L.Catalogue().shapeLayers) do edit.removeSlots[layer] = true end
+            local ok, err = L.Apply(edit)
+            report(ok, err, 'Body controls reset.')
+        end)
+    end)
+    UI.Disabled(menu, 'Extended Range & Height', 'Not yet supported: going past the game\'s own steps, and height, need '
+        .. 'engine memory writes that Roam\'s scripting doesn\'t offer.')
+end
+
 local function creatorMenu(menu)
     if not catalogue() then return end
     genderRow(menu, function() UI.Refresh(menu) end)
@@ -233,8 +377,7 @@ local function creatorMenu(menu)
     UI.Sub(menu, 'Props', 'Hats, glasses and jewellery.', kindsMenu(L.PROPS, true))
     UI.Disabled(menu, 'Face Shape', 'Not available: GTA VI faces are whole head pieces (pick one under Appearance); there are '
         .. 'no face sliders.')
-    UI.Disabled(menu, 'Body Shape & Height', 'Not yet supported: GTA VI\'s body sliders and height need engine memory writes '
-        .. 'that Roam\'s scripting doesn\'t offer.')
+    UI.Sub(menu, 'Body', 'Skin tone, body pieces, build and body controls.', bodyMenu)
     UI.Button(menu, 'Save Character', 'Save this character. It also becomes your default character.', function()
         local name = saveCurrent(CHAR_PREFIX, 'Character name')
         if name then setDefault(name) end

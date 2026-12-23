@@ -13,7 +13,12 @@ body shape controls, and every piece of clothing (roam-docs/spec/CHARACTER.md se
   slots     each look kind's game slot (the catalogue's names), and the hair-extra and hair-colour layers
   female /  the wardrobe pieces by kind, [item, state index, name, slot]: the trainer's Lucia list for female
   male      characters and its Jason list for male ones; the story characters' own pieces ("(own)") are left out,
-            since Roam players are never Jason or Lucia
+            since Roam players are never Jason or Lucia. Faces, skin tones and body pieces add [tone, tags]: the
+            tone's number (1-6, 0 unknown) and a bit per ethnicity group; body pieces then add [model, normal] (hex),
+            which "Match body to face" uses to keep the closest variant (the trainer's match_body)
+  tones /   the six tone names and the ethnicity group names (the catalogue's meta)
+  groups
+  builds    body builds by gender: name, ethnicity tag and the shape-control items it puts on (state 0x44E21C90)
   sliders   the shape controls: name, layer and the option items (state 0x44E21C90)
   sets      items that go on as several keys together
   cosmetic  the makeup items (putting makeup on takes the old makeup off, as the trainer does)
@@ -59,6 +64,21 @@ def main():
         return state_index[state]
 
     si(SHAPE_STATE)
+    tones = cat['tones']
+    groups = cat['groups']
+    meta = cat['meta']
+    WHO = {'female': 'lucia', 'male': 'jason'}
+
+    def tagged(g, item, state):
+        m = meta.get('%s-%016x' % (WHO[g], (state << 32) | item))
+        if not m:
+            return None
+        tone = tones.index(m['tone']) + 1 if m.get('tone') in tones else 0
+        mask = 0
+        for t in m.get('tags') or []:
+            if t in groups:
+                mask |= 1 << groups.index(t)
+        return tone, mask, m.get('model') or 0, m.get('normal') or 0
     pieces = {'female': {}, 'male': {}}
     seen = set()
     used_items = set()
@@ -77,7 +97,14 @@ def main():
             if (g, item, state) in seen:
                 continue
             seen.add((g, item, state))
-            pieces[g].setdefault(kind, []).append([item, si(state), name, slot_of(item)])
+            entry = [item, si(state), name, slot_of(item)]
+            if kind in ('heads', 'skintone', 'bodyuppers', 'bodylowers'):
+                t = tagged(g, item, state)
+                tone, mask, model, normal = t or (0, 0, 0, 0)
+                entry += [tone, mask]
+                if kind in ('bodyuppers', 'bodylowers'):
+                    entry += ['%016X' % model, '%016X' % normal]
+            pieces[g].setdefault(kind, []).append(entry)
             used_items.add(item)
     for g in pieces.values():
         for lst in g.values():
@@ -108,6 +135,21 @@ def main():
         used_items.update(k & 0xFFFFFFFF for k in p['pieces'])
     for lst in presets.values():
         lst.sort(key=lambda p: (p['tag'], p['name'].lower()))
+
+    # Body builds (the trainer's "pick a build"): shape-control sets, one per catalogue build, duplicates dropped.
+    builds = {'female': [], 'male': []}
+    seen_builds = set()
+    for b in cat['builds']:
+        g = GENDER.get(b.get('who'))
+        if not g or b['name'].startswith('(own)'):
+            continue
+        items_ = sorted({k & 0xFFFFFFFF for k in b['pieces'] if (k >> 32) == SHAPE_STATE})
+        if not items_ or (g, tuple(items_)) in seen_builds:
+            continue
+        seen_builds.add((g, tuple(items_)))
+        builds[g].append({'name': b['name'], 'tag': b.get('tag') or '', 'items': items_})
+    for lst in builds.values():
+        lst.sort(key=lambda b: (b['tag'], b['name'].lower()))
 
     # Donor models for NPC-owned pieces (kit_cache.rs: a named outfit of a model that owns the item).
     models = cat['npcModels']
@@ -145,6 +187,9 @@ def main():
         'sliders': sliders,
         'sets': sets,
         'presets': presets,
+        'tones': tones,
+        'groups': groups,
+        'builds': builds,
         'npc': {'models': model_out, 'sources': npc},
     }
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
@@ -153,7 +198,7 @@ def main():
         f.write('\n')
     counts = {g: sum(len(v) for v in pieces[g].values()) for g in pieces}
     print('wrote', os.path.relpath(OUT), os.path.getsize(OUT), 'bytes;', counts, len(sliders), 'sliders,',
-          {g: len(v) for g, v in presets.items()}, 'presets,', len(npc), 'NPC pieces from', len(model_out), 'models')
+          {g: len(v) for g, v in presets.items()}, 'presets,', {g: len(v) for g, v in builds.items()}, 'builds,', len(npc), 'NPC pieces from', len(model_out), 'models')
 
 
 if __name__ == '__main__':

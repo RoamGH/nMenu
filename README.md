@@ -100,7 +100,7 @@ Options, Voice Chat Settings, Misc Settings, About nMenu.
 | Saved Vehicles | save (model + every mod item), spawn, rename, replace, delete (KVP) | garage.rs (mods) |
 | Personal Vehicle | set, engine, lights, kick passengers, lock doors, doors, horn, alarm, blip | world/vehicle.rs |
 | Player Appearance | Ped Customization (clothes and props, by kind, take off), Saved Peds (outfits in KVP) | looks.rs, kit_cache.rs |
-| MP Ped Customization | Create Character (wardrobe side, start from preset, appearance: face, skin tone, body, eyes, brows, lashes, teeth, facial hair, hair, hairstyle, hair colour, makeup; clothes; props), save, Saved Characters (spawn, default character, rename, replace, delete). The character you last saved or spawned becomes your default, and you join and respawn as it (`nmenu_disable_spawning_as_default_character` turns joining as it off) | looks.rs, kit_cache.rs, creator.rs (catalogue) |
+| MP Ped Customization | Create Character (wardrobe side, start from preset, appearance: face, skin tone, body, eyes, brows, lashes, teeth, facial hair, hair, hairstyle, hair colour, makeup; clothes; props; Body: worn tones, match body to face, body tone, ethnicity filter, upper and lower body sorted by tone, builds, and the 35 body controls (shape, muscle, weight) at the game's own steps), save, Saved Characters (spawn, default character, rename, replace, delete). The character you last saved or spawned becomes your default, and you join and respawn as it (`nmenu_disable_spawning_as_default_character` turns joining as it off) | looks.rs, kit_cache.rs, creator.rs, creator_tools.rs and catalog.rs (match_body, builds, body controls) |
 | Weapon Options | get all, remove all, unlimited ammo, no reload, set all ammo, refill all, spawn by name, 12 groups of weapons, each: get/equip, remove, refill, weapon mods by part | weapons.rs, weapon_mods.rs |
 | Weapon Loadouts | save, equip, equip on respawn, rename, replace, delete (KVP) | weapons.rs |
 | Time Options | freeze, presets, custom hour and minute (server-authoritative) | world.rs |
@@ -144,7 +144,7 @@ Options, Voice Chat Settings, Misc Settings, About nMenu.
 | Connection options (quit session, rejoin) | Roam gives scripts no way to leave or rejoin |
 | Entity spawner, developer tools (entity outlines...) | Roam clients can't enumerate entities yet |
 | Face shape sliders, heritage window | GTA VI faces are whole head kits; presets stand in for parents |
-| Body-shape sliders and custom height | They write engine memory (the trainer's body_range.rs), which Roam's scripting doesn't offer |
+| Extended body range and custom height | Going past the game's own body-control steps, and height, write engine memory (the trainer's body_range.rs), which Roam's scripting doesn't offer. The controls at the game's own steps are in Body > Body Controls |
 | PVP mode, recording options, themes, cheat auto-ban | GTA V-only or untested on GTA VI |
 
 Partial: spectating works only for players in range of your game (Roam doesn't stream players farther away); "Set
