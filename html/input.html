@@ -1,0 +1,51 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>nMenu input</title>
+<style>
+    html, body { margin: 0; height: 100%; background: transparent; font-family: 'Segoe UI', Arial, sans-serif; }
+    #box { display: none; position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); width: 520px;
+        background: rgba(12, 14, 18, 0.94); color: #f2f2f2; border-radius: 6px; padding: 18px 20px;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); }
+    #title { font-size: 15px; margin-bottom: 10px; opacity: 0.9; }
+    #value { width: 100%; box-sizing: border-box; font-size: 18px; padding: 8px 10px; border: 1px solid #3a3f48;
+        border-radius: 4px; background: #1b1f26; color: #fff; outline: none; }
+    #value:focus { border-color: #6aa9ff; }
+    #hint { font-size: 12px; margin-top: 8px; opacity: 0.6; }
+</style>
+</head>
+<body>
+<div id="box">
+    <div id="title"></div>
+    <input id="value" type="text" autocomplete="off" spellcheck="false">
+    <div id="hint">Enter to confirm, Esc to cancel</div>
+</div>
+<script>
+    // nMenu's text input (vMenu uses GTA V's on-screen keyboard, which GTA VI doesn't give scripts).
+    const box = document.getElementById('box');
+    const title = document.getElementById('title');
+    const value = document.getElementById('value');
+    const res = typeof GetParentResourceName === 'function' ? GetParentResourceName() : 'nMenu';
+
+    function post(name, body) {
+        fetch(`https://${res}/${name}`, { method: 'POST', body: JSON.stringify(body || {}) }).catch(() => {});
+    }
+    function close() { box.style.display = 'none'; value.blur(); }
+
+    window.addEventListener('message', (e) => {
+        const d = e.data || {};
+        if (d.action !== 'input') return;
+        title.textContent = d.title || '';
+        value.maxLength = d.max || 64;
+        value.value = d.value || '';
+        box.style.display = 'block';
+        setTimeout(() => { value.focus(); value.select(); }, 0);
+    });
+    value.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { const v = value.value; close(); post('input', { value: v }); }
+        else if (e.key === 'Escape') { close(); post('cancel'); }
+    });
+</script>
+</body>
+</html>
