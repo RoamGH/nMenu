@@ -4,14 +4,14 @@
 -- of clothing. A change is one transaction on temporary outfit collections:
 --   1. copy the worn outfit into two collections (one kept untouched to roll back to),
 --   2. in the working one, remove what the new pieces replace (same game slot) and insert the new keys,
---   3. put it on the ped with the async apply (_AddInventoryItemToPed, the trainer's APPLY),
+--   3. load the working collection's kits (the async FETCH the game's scripts await), then put it on the ped with the
+--      async apply (_AddInventoryItemToPed, the trainer's APPLY),
 --   4. read the worn outfit back; if a new piece is missing, the untouched copy goes back on.
 -- Roam.asi syncs the local player's worn look to the other players, so only the local ped changes here.
 --
--- Differences from the trainer: Roam's FILL and FETCH natives aren't async in its native table (no task token can be
--- given from Lua), so the working collection is a full copy of the worn outfit (as the trainer's own restore path
--- applies one) instead of an appearance + clothing merge; and Roam's key arrays read back the item half of each key,
--- so the worn look is known by items (states come from the catalogue).
+-- Differences from the trainer: the working collection is a full copy of the worn outfit (as the game scripts'
+-- request + update + fetch path) instead of an appearance + clothing merge with FILL; and Roam's key arrays read back
+-- the item half of each key, so the worn look is known by items (states come from the catalogue).
 
 local L = {}
 nMenu.Looks = L
@@ -104,6 +104,18 @@ end
 
 local function release(list)
     for _, h in ipairs(list) do _ReleaseOutfitCollection(h) end
+end
+
+-- Loads a collection's kits: the game's scripts await this (_FETCH_OUTFIT_COLLECTION_KITS_ASYNC, unnamed in the
+-- native list) after editing a collection and before _AddInventoryItemToPed; without it the apply leaves new kits off.
+-- Async in Roam's native table from Roam 0.7.5.
+local function fetch(collection)
+    local ok, err = pcall(_0x7cb2c44217ad78a0, collection)
+    if ok then return true end
+    if tostring(err):find('argument cells', 1, true) then
+        return nil, 'This needs a newer Roam client (0.7.5 or later) to change your look.'
+    end
+    return nil, 'The game could not load the pieces (' .. tostring(err) .. ').'
 end
 
 local function items(collection)
@@ -211,6 +223,8 @@ function L.Apply(edit)
                 return nil, ('The game refused a piece (%08X).'):format(key & 0xFFFFFFFF)
             end
         end
+        local fetched, ferr = fetch(work)
+        if not fetched then release(held) return nil, ferr end
         if PlayerPedId() ~= ped then release(held) return nil, 'Your character changed.' end
         local applied, err = pcall(_AddInventoryItemToPed, ped, work)
         if not applied then
@@ -224,7 +238,7 @@ function L.Apply(edit)
         for _, item in ipairs(now) do wornSet[item] = true end
         for _, key in ipairs(edit.add or {}) do
             if not wornSet[key & 0xFFFFFFFF] then
-                pcall(_AddInventoryItemToPed, ped, orig)
+                if fetch(orig) then pcall(_AddInventoryItemToPed, ped, orig) end
                 release(held)
                 return nil, 'The game did not put the new piece on; your previous look is back.'
             end

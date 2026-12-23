@@ -77,9 +77,43 @@ local MAX_NOTES = 5
 
 local function plain(text) return (tostring(text or ''):gsub('~[^~]*~', '')) end
 
+local NOTE_LEFT, NOTE_WIDTH, NOTE_TEXT = 0.015, 0.21, 0.30
+local NOTE_PAD_X, NOTE_PAD_Y, NOTE_LINE, NOTE_GAP = 0.006, 0.006, 0.024, 0.004
+local NOTE_BOTTOM = 0.82
+
+local function textWidth(s)
+    SetTextFont(0)
+    SetTextScale(0.0, NOTE_TEXT)
+    BeginTextCommandGetWidth('STRING')
+    AddTextComponentSubstringPlayerName(s)
+    return EndTextCommandGetWidth(true) or 0.0
+end
+
+-- The note's lines, wrapped to the box (each box is as tall as its text).
+local function wrap(text)
+    local lines, line = {}, nil
+    local max = NOTE_WIDTH - 2 * NOTE_PAD_X
+    for word in text:gmatch('%S+') do
+        local try = line and (line .. ' ' .. word) or word
+        if line and textWidth(try) > max then
+            lines[#lines + 1] = line
+            line = word
+        else
+            line = try
+        end
+    end
+    lines[#lines + 1] = line or ''
+    return lines
+end
+
 function nMenu.Notify(text)
     text = plain(text)
     print('[nMenu] ' .. text)
+    -- The same message again (scrolling a list that keeps failing) shows once, for longer.
+    if notes[1] and notes[1].text == text then
+        notes[1].at = GetGameTimer()
+        return
+    end
     table.insert(notes, 1, { text = text, at = GetGameTimer() })
     while #notes > MAX_NOTES do table.remove(notes) end
 end
@@ -89,17 +123,21 @@ local function drawNotes()
     for i = #notes, 1, -1 do
         if now - notes[i].at > NOTE_MS then table.remove(notes, i) end
     end
-    local y = 0.80
+    local bottom = NOTE_BOTTOM
     for _, n in ipairs(notes) do
-        DrawRect(0.12, y, 0.21, 0.034, 10, 12, 16, 200)
-        SetTextFont(0)
-        SetTextScale(0.0, 0.30)
-        SetTextColour(240, 240, 240, 255)
-        SetTextWrap(0.02, 0.225)
-        BeginTextCommandDisplayText('STRING')
-        AddTextComponentSubstringPlayerName(n.text)
-        EndTextCommandDisplayText(0.02, y - 0.012)
-        y = y - 0.038
+        n.lines = n.lines or wrap(n.text)
+        local h = #n.lines * NOTE_LINE + 2 * NOTE_PAD_Y
+        local top = bottom - h
+        DrawRect(NOTE_LEFT + NOTE_WIDTH / 2, top + h / 2, NOTE_WIDTH, h, 10, 12, 16, 200)
+        for i, line in ipairs(n.lines) do
+            SetTextFont(0)
+            SetTextScale(0.0, NOTE_TEXT)
+            SetTextColour(240, 240, 240, 255)
+            BeginTextCommandDisplayText('STRING')
+            AddTextComponentSubstringPlayerName(line)
+            EndTextCommandDisplayText(NOTE_LEFT + NOTE_PAD_X, top + NOTE_PAD_Y + (i - 1) * NOTE_LINE)
+        end
+        bottom = top - NOTE_GAP
     end
 end
 

@@ -37,20 +37,67 @@ local function report(ok, err, what)
     end
 end
 
+-- Search: a menu's lists show only the entries whose name (or group) has the search text.
+local function searchRow(menu, what)
+    local q = menu._nmSearch
+    UI.Button(menu, 'Search', q
+        and ('Showing only %s matching "%s". Press Enter to search again; leave it empty to show everything.'):format(what, q)
+        or ('Find %s by name.'):format(what), function()
+            local text = nMenu.Input('Search ' .. what, q or '', 40)
+            text = text and text:gsub('^%s+', ''):gsub('%s+$', '') or ''
+            menu._nmSearch = text ~= '' and text or nil
+            UI.Refresh(menu)
+        end, q and ('"%s"'):format(q) or nil)
+end
+
+local function found(menu, ...)
+    local q = menu._nmSearch
+    if not q then return true end
+    q = q:lower()
+    for i = 1, select('#', ...) do
+        local s = select(i, ...)
+        if s and tostring(s):lower():find(q, 1, true) then return true end
+    end
+    return false
+end
+
+-- A list whose names may not fit the row: the description shows the selected one in full and where it is.
+local function pieceList(menu, title, labels, full, at, help, onChange, onSelect)
+    local function describe(i) return ('%s (%d of %d). %s'):format(full[i] or labels[i] or '', i, #labels, help) end
+    return UI.List(menu, title, labels, at, describe(at), function(i, item)
+        item:Description(describe(i))
+        if onChange then onChange(i, item) end
+    end, onSelect)
+end
+
+-- The game leaves some presets unnamed ("ped 2a46f54d26bb9102"); they're numbered instead.
+local function displayName(name, unnamed)
+    if tostring(name):match('^ped %x+$') then
+        unnamed.n = unnamed.n + 1
+        return 'Unnamed ' .. unnamed.n
+    end
+    return name
+end
+
 -- One list per group: the pieces of that kind; scrolling puts each on (the newest wins while scrolling fast).
+-- Returns whether a list was added.
 local function kindList(menu, kind, worn)
     local cat = L.Catalogue()
-    local list = cat[currentGender()][kind]
-    if not list or #list == 0 then return end
+    local list = {}
+    for _, e in ipairs(cat[currentGender()][kind] or {}) do
+        if found(menu, e[3], L.KINDS[kind]) then list[#list + 1] = e end
+    end
+    if #list == 0 then return false end
     local labels, at = {}, 1
     for i, e in ipairs(list) do
         labels[i] = e[3]
         if worn[e[1]] and at == 1 then at = i end
     end
-    UI.List(menu, L.KINDS[kind], labels, at, ('%d pieces. Scroll to try them on.'):format(#list), function(index)
+    pieceList(menu, L.KINDS[kind], labels, labels, at, 'Scroll to try them on.', function(index)
         local e = list[index]
         if e then L.Queue(L.EntryEdit(kind, e)) end
     end)
+    return true
 end
 
 local function wornSet()
@@ -76,7 +123,10 @@ local function kindsMenu(kinds, canTakeOff)
     return function(menu)
         if not catalogue() then return end
         local worn = wornSet()
-        for _, kind in ipairs(kinds) do kindList(menu, kind, worn) end
+        searchRow(menu, 'pieces')
+        local any = false
+        for _, kind in ipairs(kinds) do any = kindList(menu, kind, worn) or any end
+        if not any and menu._nmSearch then UI.Disabled(menu, 'No pieces match the search') end
         if canTakeOff then
             local labels, present = {}, {}
             for _, kind in ipairs(kinds) do
@@ -91,7 +141,7 @@ local function kindsMenu(kinds, canTakeOff)
                 end)
             end
         end
-        if #menu.Items == 0 then UI.Disabled(menu, 'No pieces for this character') end
+        if not any and not menu._nmSearch then UI.Disabled(menu, 'No pieces for this character') end
     end
 end
 
@@ -210,17 +260,28 @@ end)
 
 local function presetList(menu)
     local cat = L.Catalogue()
-    local presets = cat.presets[currentGender()] or {}
-    if #presets == 0 then return end
-    local labels = {}
-    for i, p in ipairs(presets) do labels[i] = (p.tag ~= '' and (p.tag .. ': ') or '') .. p.name end
-    UI.List(menu, 'Start From Preset', labels, 1, 'The game\'s character faces (GTA VI\'s stand-in for vMenu\'s parents). '
-        .. 'Press Enter to use one: it replaces your face, hair and body pieces.', nil, function(i)
+    local presets, labels, full = {}, {}, {}
+    local unnamed = { n = 0 }
+    for _, p in ipairs(cat.presets[currentGender()] or {}) do
+        local name = displayName(p.name, unnamed)
+        if found(menu, name, p.tag) then
+            presets[#presets + 1] = p
+            labels[#labels + 1] = name
+            full[#full + 1] = p.tag ~= '' and (name .. ', ' .. p.tag) or name
+        end
+    end
+    if #presets == 0 then
+        if menu._nmSearch then UI.Disabled(menu, 'Start From Preset', 'No presets match the search.') end
+        return
+    end
+    pieceList(menu, 'Start From Preset', labels, full, 1, 'The game\'s character faces (GTA VI\'s stand-in for vMenu\'s '
+        .. 'parents). Press Enter to use one: it replaces your face, hair and body pieces.', nil, function(i)
             local p = presets[i]
+            if not p then return end
             local keys = {}
             for _, k in ipairs(p.pieces) do keys[#keys + 1] = L.Key(k[1], k[2]) end
             local ok, err = L.Apply({ add = keys, clearCosmetic = true, clearHairExtra = true })
-            report(ok, err, p.name .. ' applied.')
+            report(ok, err, labels[i] .. ' applied.')
         end)
 end
 
@@ -242,21 +303,23 @@ end
 local function bodyPieceList(menu, kind, worn)
     local cat = L.Catalogue()
     local list = {}
+    local function tone(e) return e[5] ~= 0 and L.ToneName(e[5]) or 'Unknown tone' end
     for _, e in ipairs(cat[currentGender()][kind] or {}) do
-        if bodyFilterMatches(e[6]) then list[#list + 1] = e end
+        if bodyFilterMatches(e[6]) and found(menu, e[3], tone(e)) then list[#list + 1] = e end
     end
-    if #list == 0 then return UI.Disabled(menu, L.KINDS[kind], 'No pieces match the ethnicity filter.') end
+    if #list == 0 then return UI.Disabled(menu, L.KINDS[kind], 'No pieces match the ethnicity filter or search.') end
     table.sort(list, function(a, b)
         local ta, tb = a[5] ~= 0 and a[5] or 99, b[5] ~= 0 and b[5] or 99
         if ta ~= tb then return ta < tb end
         return a[3]:lower() < b[3]:lower()
     end)
-    local labels, at = {}, 1
+    local labels, full, at = {}, {}, 1
     for i, e in ipairs(list) do
-        labels[i] = ('%s (%s)'):format(e[3], e[5] ~= 0 and L.ToneName(e[5]) or 'tone unknown')
+        labels[i] = tone(e) .. ': ' .. e[3]
+        full[i] = labels[i]
         if worn[e[1]] and at == 1 then at = i end
     end
-    UI.List(menu, L.KINDS[kind], labels, at, ('%d pieces, lightest tone first. Scroll to try them on.'):format(#list),
+    pieceList(menu, L.KINDS[kind], labels, full, at, 'Lightest tone first. Scroll to try them on.',
         function(index)
             local e = list[index]
             if e then L.Queue(L.EntryEdit(kind, e)) end
@@ -326,6 +389,7 @@ local function bodyMenu(menu)
             UI.Refresh(menu)
         end)
 
+    searchRow(menu, 'body pieces and builds')
     local filters = { 'Any' }
     for _, group in ipairs(cat.groups) do filters[#filters + 1] = group end
     filters[#filters + 1] = 'Not tagged'
@@ -336,20 +400,25 @@ local function bodyMenu(menu)
     bodyPieceList(menu, 'bodyuppers', worn)
     bodyPieceList(menu, 'bodylowers', worn)
 
-    local builds = {}
+    local builds, labels, full = {}, {}, {}
+    local unnamed = { n = 0 }
     for _, b in ipairs(cat.builds[g] or {}) do
-        if bodyFilterMatches(0, b.tag) then builds[#builds + 1] = b end
+        local name = displayName(b.name, unnamed)
+        if bodyFilterMatches(0, b.tag) and found(menu, name, b.tag) then
+            builds[#builds + 1] = b
+            labels[#labels + 1] = name
+            full[#full + 1] = b.tag ~= '' and (name .. ', ' .. b.tag) or name
+        end
     end
     if #builds > 0 then
-        local labels = {}
-        for i, b in ipairs(builds) do labels[i] = (b.tag ~= '' and (b.tag .. ': ') or '') .. b.name end
-        UI.List(menu, 'Build', labels, 1, ('%d builds. Press Enter to use one: it replaces all your body controls.')
-            :format(#builds), nil, function(i)
+        pieceList(menu, 'Build', labels, full, 1, 'Press Enter to use it: it replaces all your body controls.', nil,
+            function(i)
+                if not builds[i] then return end
                 local ok, err = L.Apply(L.BuildEdit(builds[i]))
-                report(ok, err, 'Build applied: ' .. builds[i].name .. '.')
+                report(ok, err, 'Build applied: ' .. labels[i] .. '.')
             end)
     else
-        UI.Disabled(menu, 'Build', 'No builds match the ethnicity filter.')
+        UI.Disabled(menu, 'Build', 'No builds match the ethnicity filter or search.')
     end
 
     UI.Sub(menu, 'Body Controls', 'Shape, muscle and weight, at the game\'s own steps.', function(sub)
@@ -371,6 +440,7 @@ end
 local function creatorMenu(menu)
     if not catalogue() then return end
     genderRow(menu, function() UI.Refresh(menu) end)
+    searchRow(menu, 'presets')
     presetList(menu)
     UI.Sub(menu, 'Appearance', 'Face, skin, eyes, hair, facial hair and makeup.', kindsMenu(L.APPEARANCE, false))
     UI.Sub(menu, 'Clothes', 'Tops, bottoms, underwear, shoes and bags.', kindsMenu(L.CLOTHES, true))
