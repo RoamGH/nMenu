@@ -239,3 +239,11 @@ RegisterNetEvent('nMenu:died', function(killer)
     killer = nMenu.IsPlayer(killer)
     TriggerClientEvent('nMenu:death', -1, nameOf(src), killer and killer ~= src and nameOf(killer) or nil)
 end)
+
+-- Clear area (Misc Settings): every client clears the area around the player.
+RegisterNetEvent('nMenu:clearArea', function(pos)
+    local src = tonumber(source)
+    pos = nMenu.Vec(pos)
+    if not pos or not nMenu.Require(src, 'MiscSettings.ClearArea') then return end
+    TriggerClientEvent('nMenu:clearArea', -1, pos)
+end)

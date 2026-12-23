@@ -17,6 +17,7 @@ server_scripts {
     'server/players.lua',
     'server/world.lua',
     'server/vehicles.lua',
+    'server/voice.lua',
 }
 
 client_scripts {
