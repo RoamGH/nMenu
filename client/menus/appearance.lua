@@ -257,7 +257,7 @@ end)
 
 AddEventHandler('nMenu:respawned', function()
     if not (nMenu.Allowed('MiscSettings.RestoreAppearance') and S('misc.restoreappearance', true)) then return end
-    local name = S('appearance.default')
+    local name = not nMenu.Config.disable_spawning_as_default_character and S('appearance.default') or nil
     local rec = name and nMenu.KvpGet(CHAR_PREFIX, name) or beforeDeath
     if not rec then return end
     Wait(1500)
@@ -268,7 +268,7 @@ end)
 -- The default character goes on when the player first spawns too (vMenu spawns its default MP ped on join).
 AddEventHandler('nMenu:spawned', function()
     local name = S('appearance.default')
-    if not name then return end
+    if not name or nMenu.Config.disable_spawning_as_default_character then return end
     Wait(3000)
     if not (nMenu.Allowed('MiscSettings.RestoreAppearance') and S('misc.restoreappearance', true)) then return end
     local rec = nMenu.KvpGet(CHAR_PREFIX, name)

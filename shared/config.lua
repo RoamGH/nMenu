@@ -25,20 +25,21 @@ nMenu.Config = setmetatable({}, {
     end,
 })
 
--- Every nmenu_* convar nMenu reads, with vMenu's defaults. (keep_player_head_props and the convars for GTA V-only
--- features are left out; see permissions.cfg.)
+-- Every nmenu_* convar nMenu reads, with vMenu's defaults. vMenu convars for things Roam or GTA VI doesn't have are
+-- left out (permissions.cfg lists them, commented, with the reason).
 nMenu.ConfigSpec = {
     use_permissions = { 'bool', true },
     menu_staff_only = { 'bool', false },
     menu_toggle_key = { 'string', 'M' },
     noclip_toggle_key = { 'string', 'F2' },
+    -- vMenu's is a GTA V control number (168, F7); nMenu's is a key name for RegisterKeyMapping.
+    teleport_to_wp_keybind_key = { 'string', 'F7' },
     keep_spawned_vehicles_persistent = { 'bool', false },
     log_ban_actions = { 'bool', true },
     log_kick_actions = { 'bool', true },
-    handle_invisibility = { 'bool', true },
     server_info_message = { 'string', 'About this server.' },
     server_info_website_url = { 'string', '' },
-    pvp_mode = { 'int', 0 },
+    disable_spawning_as_default_character = { 'bool', false },
     player_names_distance = { 'float', 500.0 },
     default_ban_message_information = { 'string', 'Please contact the staff team if you want to appeal this ban.' },
     -- Weather.
@@ -51,14 +52,12 @@ nMenu.ConfigSpec = {
     -- Time.
     enable_time_sync = { 'bool', true },
     freeze_time = { 'bool', false },
-    smooth_time_transitions = { 'bool', true },
     ingame_minute_duration = { 'int', 2000 },
     current_hour = { 'int', 7 },
     current_minute = { 'int', 0 },
     sync_to_machine_time = { 'bool', false },
     -- Vehicles.
     vehicle_spawn_delay = { 'int', 5 },
-    delete_vehicle_distance = { 'float', 5.0 },
     -- Voice.
     override_voicechat_default_range = { 'float', 0.0 },
 }

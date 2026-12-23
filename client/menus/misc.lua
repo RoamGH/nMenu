@@ -40,6 +40,8 @@ end
 local function teleportMenu(menu)
     if A('MiscSettings.TeleportToWp') then
         UI.Button(menu, 'Teleport To Waypoint', 'Teleport to the waypoint on your map.', nMenu.TeleportToWaypoint)
+        UI.SettingCheck(menu, 'Enable Teleport To Waypoint Keybind', ('Teleport to your waypoint with a key (%s by default, '
+            .. 'changeable in Settings, Controls).'):format(nMenu.Config.teleport_to_wp_keybind_key), 'misc.tpwpkey', false)
     end
     if A('MiscSettings.TeleportToCoord') then
         UI.Button(menu, 'Teleport To Coords', 'Enter x, y, z coordinates and you will be teleported there.', function()
@@ -64,6 +66,12 @@ local function teleportMenu(menu)
         end)
     end
 end
+
+-- vMenu's teleport to waypoint keybind: only when the player turned it on and may use the button.
+RegisterCommand('nmenu_tpwp', function()
+    if A('MiscSettings.TeleportToWp') and S('misc.tpwpkey', false) then nMenu.TeleportToWaypoint() end
+end, false)
+RegisterKeyMapping('nmenu_tpwp', 'nMenu: teleport to waypoint', 'keyboard', nMenu.Config.teleport_to_wp_keybind_key)
 
 -- Displays -----------------------------------------------------------------------------------------------------------
 
