@@ -1,0 +1,279 @@
+-- Player Appearance and MP Ped Customization (vMenu's PlayerAppearance and MpPedCustomization menus), filled with
+-- GTA VI's pieces: the trainer's wardrobe catalogue (data/appearance.json, tools/gen_appearance.py), put on with the
+-- trainer's outfit transaction (client/lib/looks.lua).
+--
+-- GTA VI has no head blend, face sliders or drawable indices: a face is a whole head kit, and everything else is a
+-- kit too. So "parents" become the catalogue's character presets, and each appearance or clothing group is a list of
+-- pieces. Players can't change ped model in Roam (no SetPlayerModel), so pieces come from the catalogue side that
+-- fits the player's body (female or male), which can be switched if the guess is wrong.
+--
+-- Saved outfits (Player Appearance) and saved characters (MP Ped Customization) live in the player's KVP, as vMenu's.
+
+local UI = nMenu.UI
+local L = nMenu.Looks
+local S = function(key, default) return nMenu.GetSetting(key, default) end
+
+local OUTFIT_PREFIX = 'outfit_'
+local CHAR_PREFIX = 'mpped_'
+
+local gender -- the catalogue side the menus use (worked out on first use)
+
+local function catalogue()
+    local cat = L.Catalogue()
+    if not cat then nMenu.Notify('~r~data/appearance.json is missing (run tools/gen_appearance.py).') end
+    return cat
+end
+
+local function currentGender()
+    if not gender then gender = S('appearance.gender') or L.Gender() end
+    return gender
+end
+
+local function report(ok, err, what)
+    if ok then
+        if what then nMenu.Notify(what) end
+    else
+        nMenu.Notify('~r~' .. tostring(err))
+    end
+end
+
+-- One list per group: the pieces of that kind; scrolling puts each on (the newest wins while scrolling fast).
+local function kindList(menu, kind, worn)
+    local cat = L.Catalogue()
+    local list = cat[currentGender()][kind]
+    if not list or #list == 0 then return end
+    local labels, at = {}, 1
+    for i, e in ipairs(list) do
+        labels[i] = e[3]
+        if worn[e[1]] and at == 1 then at = i end
+    end
+    UI.List(menu, L.KINDS[kind], labels, at, ('%d pieces. Scroll to try them on.'):format(#list), function(index)
+        local e = list[index]
+        if e then L.Queue(L.EntryEdit(kind, e)) end
+    end)
+end
+
+local function wornSet()
+    local set = {}
+    for _, item in ipairs(L.Worn(PlayerPedId()) or {}) do set[item] = true end
+    return set
+end
+
+-- Takes off every worn piece of a clothing kind.
+local function takeOff(kind)
+    local cat = L.Catalogue()
+    local remove, any = {}, false
+    for _, item in ipairs(L.Worn(PlayerPedId()) or {}) do
+        local hit = cat.byItem[currentGender()][item]
+        if hit and hit.kind == kind then remove[item] = true any = true end
+    end
+    if not any then return nMenu.Notify('~r~You are not wearing any ' .. L.KINDS[kind]:lower() .. '.') end
+    local ok, err = L.Apply({ removeItems = remove })
+    report(ok, err, L.KINDS[kind] .. ' taken off.')
+end
+
+local function kindsMenu(kinds, canTakeOff)
+    return function(menu)
+        if not catalogue() then return end
+        local worn = wornSet()
+        for _, kind in ipairs(kinds) do kindList(menu, kind, worn) end
+        if canTakeOff then
+            local labels, present = {}, {}
+            for _, kind in ipairs(kinds) do
+                if #(L.Catalogue()[currentGender()][kind] or {}) > 0 then
+                    labels[#labels + 1] = L.KINDS[kind]
+                    present[#present + 1] = kind
+                end
+            end
+            if #labels > 0 then
+                UI.List(menu, 'Take Off', labels, 1, 'Take off everything of this kind. Press Enter.', nil, function(i)
+                    takeOff(present[i])
+                end)
+            end
+        end
+        if #menu.Items == 0 then UI.Disabled(menu, 'No pieces for this character') end
+    end
+end
+
+local function genderRow(menu, after)
+    local sides = { 'Female', 'Male' }
+    UI.List(menu, 'Wardrobe', sides, currentGender() == 'male' and 2 or 1,
+        'Which wardrobe fits your character\'s body. nMenu picks it from your model; change it if the guess is wrong.',
+        function(i)
+            gender = i == 2 and 'male' or 'female'
+            nMenu.SetSetting('appearance.gender', gender)
+            if after then after() end
+        end)
+end
+
+-- Saved records (outfits and characters) -----------------------------------------------------------------------------
+
+local function savedMenu(prefix, entry, clothingOnly, canApply)
+    return function(menu)
+        if canApply then
+            UI.Button(menu, clothingOnly and 'Wear Outfit' or 'Spawn Character', 'Put this on.', function()
+                local ok, err = L.ApplyRecord(entry.data, clothingOnly)
+                report(ok, err, ('%s applied.'):format(entry.name))
+            end)
+        end
+        if not clothingOnly then
+            UI.Check(menu, 'Set As Default Character', 'Your default character is put on again when you respawn (Misc Settings > '
+                .. 'Restore Player Appearance).', S('appearance.default') == entry.name, function(on)
+                    nMenu.SetSetting('appearance.default', on and entry.name or nil)
+                    nMenu.SaveSettings()
+                end)
+        end
+        UI.Button(menu, 'Rename', '', function()
+            local name = nMenu.AskNewName(prefix, 'New name for ' .. entry.name, entry.name)
+            if not name then return end
+            nMenu.KvpSave(prefix, name, entry.data)
+            nMenu.KvpDelete(prefix, entry.name)
+            if not clothingOnly and S('appearance.default') == entry.name then
+                nMenu.SetSetting('appearance.default', name)
+                nMenu.SaveSettings()
+            end
+            UI.pool:CloseAllMenus()
+        end)
+        UI.Confirm(UI.Button(menu, 'Replace With Current Look', 'Save your current look over this one.'), 'replace ' .. entry.name,
+            function()
+                local rec = L.Snapshot(currentGender())
+                if not rec then return nMenu.Notify('~r~Could not read your look.') end
+                nMenu.KvpSave(prefix, entry.name, rec)
+                entry.data = rec
+                nMenu.Notify('Saved.')
+            end)
+        UI.Confirm(UI.Button(menu, '~r~Delete', 'This can not be undone!'), 'delete ' .. entry.name, function()
+            nMenu.KvpDelete(prefix, entry.name)
+            UI.pool:CloseAllMenus()
+        end)
+    end
+end
+
+local function saveCurrent(prefix, title)
+    if not catalogue() then return end
+    local rec = L.Snapshot(currentGender())
+    if not rec then return nMenu.Notify('~r~Could not read your look.') end
+    local name = nMenu.AskNewName(prefix, title, '')
+    if not name then return end
+    nMenu.KvpSave(prefix, name, rec)
+    nMenu.Notify(('Saved as %s.'):format(name))
+    return name
+end
+
+-- Player Appearance --------------------------------------------------------------------------------------------------
+
+nMenu.AddModule('player', 30, function(section)
+    if not nMenu.Allowed('PlayerAppearance.Menu') then return end
+    UI.Sub(section, 'Player Appearance', 'Choose a ped model, customize it and save & load your customized characters.',
+        function(menu)
+            if nMenu.Allowed('PlayerAppearance.Customize') then
+                UI.Sub(menu, 'Ped Customization', 'Change the clothes and accessories your character wears.', function(sub)
+                    if not catalogue() then return end
+                    genderRow(sub, function() UI.Refresh(sub) end)
+                    kindsMenu({ 'tops', 'bottoms', 'underwear', 'shoes', 'bags', 'other', 'hats', 'glasses', 'jewellery' }, true)(sub)
+                end)
+            end
+            if nMenu.Allowed('PlayerAppearance.SpawnSaved') or nMenu.Allowed('PlayerAppearance.Customize') then
+                UI.Sub(menu, 'Saved Peds', 'Save your outfit, or wear a saved one.', function(sub)
+                    if nMenu.Allowed('PlayerAppearance.Customize') then
+                        UI.Button(sub, 'Save Current Outfit', 'Save the clothes you are wearing.', function()
+                            if saveCurrent(OUTFIT_PREFIX, 'Outfit name') then UI.Refresh(sub) end
+                        end)
+                    end
+                    for _, entry in ipairs(nMenu.KvpList(OUTFIT_PREFIX)) do
+                        UI.CachedSub(sub, 'outfit:' .. entry.name, entry.name, 'A saved outfit.',
+                            savedMenu(OUTFIT_PREFIX, entry, true, nMenu.Allowed('PlayerAppearance.SpawnSaved')))
+                    end
+                end)
+            end
+            if nMenu.Allowed('PlayerAppearance.SpawnNew') then
+                UI.Disabled(menu, 'Spawn Peds', 'Not available on Roam: changing the player\'s ped model needs SetPlayerModel, '
+                    .. 'which Roam doesn\'t have.')
+            end
+            if nMenu.Allowed('PlayerAppearance.AddonPeds') then
+                UI.Disabled(menu, 'Addon Peds', 'Not available on Roam: new ped models can\'t be added or spawned as.')
+            end
+        end)
+end)
+
+-- MP Ped Customization -----------------------------------------------------------------------------------------------
+
+local function presetList(menu)
+    local cat = L.Catalogue()
+    local presets = cat.presets[currentGender()] or {}
+    if #presets == 0 then return end
+    local labels = {}
+    for i, p in ipairs(presets) do labels[i] = (p.tag ~= '' and (p.tag .. ': ') or '') .. p.name end
+    UI.List(menu, 'Start From Preset', labels, 1, 'The game\'s character faces (GTA VI\'s stand-in for vMenu\'s parents). '
+        .. 'Press Enter to use one: it replaces your face, hair and body pieces.', nil, function(i)
+            local p = presets[i]
+            local keys = {}
+            for _, k in ipairs(p.pieces) do keys[#keys + 1] = L.Key(k[1], k[2]) end
+            local ok, err = L.Apply({ add = keys, clearCosmetic = true, clearHairExtra = true })
+            report(ok, err, p.name .. ' applied.')
+        end)
+end
+
+local function creatorMenu(menu)
+    if not catalogue() then return end
+    genderRow(menu, function() UI.Refresh(menu) end)
+    presetList(menu)
+    UI.Sub(menu, 'Appearance', 'Face, skin, eyes, hair, facial hair and makeup.', kindsMenu(L.APPEARANCE, false))
+    UI.Sub(menu, 'Clothes', 'Tops, bottoms, underwear, shoes and bags.', kindsMenu(L.CLOTHES, true))
+    UI.Sub(menu, 'Props', 'Hats, glasses and jewellery.', kindsMenu(L.PROPS, true))
+    UI.Disabled(menu, 'Face Shape', 'Not available: GTA VI faces are whole head pieces (pick one under Appearance); there are '
+        .. 'no face sliders.')
+    UI.Disabled(menu, 'Body Shape & Height', 'Not yet supported: GTA VI\'s body sliders and height need engine memory writes '
+        .. 'that Roam\'s scripting doesn\'t offer.')
+    UI.Button(menu, 'Save Character', 'Save this character.', function()
+        saveCurrent(CHAR_PREFIX, 'Character name')
+    end)
+end
+
+nMenu.AddModule('player', 40, function(section)
+    if not (nMenu.Allowed('PlayerAppearance.Customize') or nMenu.Allowed('PlayerAppearance.SpawnSaved')) then return end
+    UI.Sub(section, 'MP Ped Customization', 'Create, edit, save and load multiplayer peds.', function(menu)
+        if nMenu.Allowed('PlayerAppearance.Customize') then
+            UI.Sub(menu, 'Create Character', 'Create a new character from your current one.', creatorMenu)
+        end
+        UI.Sub(menu, 'Saved Characters', 'Spawn, edit or delete your saved characters.', function(sub)
+            for _, entry in ipairs(nMenu.KvpList(CHAR_PREFIX)) do
+                UI.CachedSub(sub, 'mpped:' .. entry.name, entry.name, S('appearance.default') == entry.name
+                    and 'Your default character.' or 'A saved character.',
+                    savedMenu(CHAR_PREFIX, entry, false, nMenu.Allowed('PlayerAppearance.SpawnSaved')))
+            end
+            if #sub.Items == 0 then UI.Disabled(sub, 'No saved characters') end
+        end)
+    end)
+end)
+
+-- Restore appearance on respawn (Misc Settings): the default character, else the look before dying.
+local beforeDeath
+AddEventHandler('nMenu:died', function()
+    if nMenu.Allowed('MiscSettings.RestoreAppearance') and S('misc.restoreappearance', true) and L.Catalogue() then
+        beforeDeath = L.Snapshot(currentGender())
+    end
+end)
+
+AddEventHandler('nMenu:respawned', function()
+    if not (nMenu.Allowed('MiscSettings.RestoreAppearance') and S('misc.restoreappearance', true)) then return end
+    local name = S('appearance.default')
+    local rec = name and nMenu.KvpGet(CHAR_PREFIX, name) or beforeDeath
+    if not rec then return end
+    Wait(1500)
+    local ok, err = L.ApplyRecord(rec, false)
+    if not ok then nMenu.Notify('~r~Could not restore your appearance: ' .. tostring(err)) end
+end)
+
+-- The default character goes on when the player first spawns too (vMenu spawns its default MP ped on join).
+AddEventHandler('nMenu:spawned', function()
+    local name = S('appearance.default')
+    if not name then return end
+    Wait(3000)
+    if not (nMenu.Allowed('MiscSettings.RestoreAppearance') and S('misc.restoreappearance', true)) then return end
+    local rec = nMenu.KvpGet(CHAR_PREFIX, name)
+    if rec then
+        local ok, err = L.ApplyRecord(rec, false)
+        report(ok, err, ('Your default character %s is on.'):format(name))
+    end
+end)
