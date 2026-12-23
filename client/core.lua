@@ -1,5 +1,5 @@
 -- nMenu client core: permissions from the server, the menu helpers over Roam's NativeUI, notifications, text input
--- (NUI), saved settings (KVP) and the shared game helpers the menus use.
+-- (NUI), saved settings (KVP), server requests and the shared game helpers the menus use.
 
 local Config = nMenu.Config
 
@@ -11,9 +11,7 @@ nMenu.Perms = {}
 nMenu.PermsReady = false
 
 function nMenu.Allowed(perm)
-    local p = nMenu.Perms
-    if p.Everything then return true end
-    return p[perm] == true
+    return nMenu.Perms[perm] == true
 end
 
 -- Any of the permissions.
@@ -28,13 +26,12 @@ end
 
 function nMenu.U32(v) return math.floor(tonumber(v) or 0) & 0xFFFFFFFF end
 function nMenu.Joaat(s) return nMenu.U32(GetHashKey(s)) end
-function nMenu.Ped() return PlayerPedId() end
 function nMenu.ServerId() return GetPlayerServerId(PlayerId()) end
 
 -- A number from a native's Vector3* out (some natives give a scalar there), or nil.
 function nMenu.Scalar(v)
     if type(v) == 'number' then return v end
-    if type(v) == 'table' then return v.x end
+    if type(v) == 'table' or type(v) == 'userdata' then return v.x end
     return nil
 end
 
@@ -58,7 +55,7 @@ end
 -- The last vehicle the player drove, kept up by the tick below (vMenu's "last vehicle").
 nMenu.LastVehicle = 0
 
--- The player's vehicle for the vehicle menus: the one they drive. Notifies when there's none.
+-- The vehicle the vehicle menus act on: the one the player drives. Notifies when there's none.
 function nMenu.RequireDriver()
     local veh = nMenu.DrivenVehicle()
     if veh == 0 then
@@ -68,17 +65,22 @@ function nMenu.RequireDriver()
     return veh
 end
 
+-- Headings are radians in GTA VI; vMenu shows degrees.
+function nMenu.Deg(rad) return (math.deg(rad or 0.0) % 360.0) end
+
 -- Notifications ------------------------------------------------------------------------------------------------------
--- GTA VI has no feed notifications for scripts; nMenu draws its own, bottom left, as vMenu's appear there.
+-- GTA VI has no feed notifications for scripts; nMenu draws its own, bottom left, where vMenu's appear.
 
 local notes = {}
 local NOTE_MS = 6000
 local MAX_NOTES = 5
 
+local function plain(text) return (tostring(text or ''):gsub('~[^~]*~', '')) end
+
 function nMenu.Notify(text)
-    text = tostring(text or '')
-    print('[nMenu] ' .. text:gsub('~[^~]*~', ''))
-    table.insert(notes, 1, { text = text:gsub('~[^~]*~', ''), at = GetGameTimer() })
+    text = plain(text)
+    print('[nMenu] ' .. text)
+    table.insert(notes, 1, { text = text, at = GetGameTimer() })
     while #notes > MAX_NOTES do table.remove(notes) end
 end
 
@@ -99,6 +101,22 @@ local function drawNotes()
         EndTextCommandDisplayText(0.02, y - 0.012)
         y = y - 0.038
     end
+end
+
+-- Screen text for the HUD options (coordinates, location, time, speedometer, noclip help).
+function nMenu.Text(text, x, y, scale, centre, right)
+    SetTextFont(0)
+    SetTextScale(0.0, scale or 0.32)
+    SetTextColour(255, 255, 255, 235)
+    SetTextOutline()
+    if centre then SetTextCentre(true) end
+    if right then
+        SetTextRightJustify(true)
+        SetTextWrap(0.0, x)
+    end
+    BeginTextCommandDisplayText('STRING')
+    AddTextComponentSubstringPlayerName(text)
+    EndTextCommandDisplayText(x, y)
 end
 
 -- Text input (NUI) ---------------------------------------------------------------------------------------------------
@@ -131,6 +149,35 @@ RegisterNUICallback('cancel', function(_, cb)
     cb({ ok = true })
 end)
 
+-- Server requests ----------------------------------------------------------------------------------------------------
+-- nMenu.Request(name, ...) asks the server (server/main.lua nMenu.Rpc[name]) and waits for its answer (from a
+-- thread). Returns the answer's values, or nil after 10 s.
+
+local requests, nextRequest = {}, 0
+
+function nMenu.Request(name, ...)
+    nextRequest = nextRequest + 1
+    local id = nextRequest
+    local p = promise.new()
+    requests[id] = p
+    TriggerServerEvent('nMenu:rpc', id, name, ...)
+    SetTimeout(10000, function()
+        if requests[id] then
+            requests[id] = nil
+            p:resolve({ n = 0 })
+        end
+    end)
+    local r = Citizen.Await(p)
+    return table.unpack(r, 1, r.n)
+end
+
+RegisterNetEvent('nMenu:rpcReply', function(id, ...)
+    local p = requests[id]
+    if not p then return end
+    requests[id] = nil
+    p:resolve(table.pack(...))
+end)
+
 -- Saved settings (KVP, on the player's machine, as vMenu's) --------------------------------------------------------
 
 local settings = json.decode(GetResourceKvpString('settings') or 'null') or {}
@@ -148,7 +195,7 @@ function nMenu.SaveSettings()
     nMenu.Notify('Personal settings saved.')
 end
 
--- KVP collections (saved vehicles, loadouts, locations, characters): `prefix:name` keys holding JSON.
+-- KVP collections (saved vehicles, loadouts, characters, outfits): `prefix:name` keys holding JSON.
 function nMenu.KvpList(prefix)
     local out = {}
     local handle = StartFindKvp(prefix)
@@ -166,6 +213,22 @@ end
 function nMenu.KvpSave(prefix, name, data) SetResourceKvp(prefix .. name, json.encode(data)) end
 function nMenu.KvpDelete(prefix, name) DeleteResourceKvp(prefix .. name) end
 function nMenu.KvpGet(prefix, name) return json.decode(GetResourceKvpString(prefix .. name) or 'null') end
+
+-- Asks for a name for a new KVP entry: non-empty and not taken. Returns it, or nil.
+function nMenu.AskNewName(prefix, title, default)
+    local name = nMenu.Input(title, default, 30)
+    if not name then
+        nMenu.Notify('~r~Cancelled.')
+        return nil
+    end
+    name = name:gsub('^%s+', ''):gsub('%s+$', '')
+    if name == '' then return nil end
+    if GetResourceKvpString(prefix .. name) then
+        nMenu.Notify('~r~That name is already in use.')
+        return nil
+    end
+    return name
+end
 
 -- Menus --------------------------------------------------------------------------------------------------------------
 -- Thin helpers over NativeUILua: each item carries its own handler; handlers run as threads (they may Wait).
@@ -186,12 +249,20 @@ local function hook(menu)
     menu.OnSliderChange = function(_, item, index) run(item._nmChange, index, item) end
     menu.OnSliderSelect = function(_, item, index) run(item._nmListSelect, index, item) end
     menu.OnMenuChanged = function(_, newMenu, forward)
-        if forward and newMenu._nmOnOpen then
-            newMenu:Clear()
-            newMenu._nmOnOpen(newMenu)
-        end
+        if forward and newMenu._nmOnOpen then UI.Refresh(newMenu) end
     end
+    menu.OnMenuClosed = function(m) if m._nmOnClose then run(m._nmOnClose, m) end end
     return menu
+end
+
+-- Fills a menu again from its builder (dynamic menus: online players, saved vehicles...).
+function UI.Refresh(menu)
+    if not menu._nmOnOpen then return end
+    local keep = menu:CurrentSelection()
+    menu:Clear()
+    local ok, err = pcall(menu._nmOnOpen, menu)
+    if not ok then print('^1nMenu: menu error: ' .. tostring(err) .. '^7') end
+    if keep and keep > 1 and keep <= #menu.Items then menu:CurrentSelection(keep) end
 end
 
 function UI.Menu(title, subtitle)
@@ -205,7 +276,25 @@ function UI.Sub(parent, text, description, onOpen)
     local sub = UI.pool:AddSubMenu(parent, text, description or '')
     hook(sub)
     sub._nmOnOpen = onOpen
-    return sub
+    return sub, parent.Items[#parent.Items]
+end
+
+-- A submenu for dynamic menus: made once per `key` and bound again each time the parent is filled, so rebuilding a
+-- list (players, saved vehicles) doesn't make new menus every time.
+local cached = {}
+function UI.CachedSub(parent, key, text, description, onOpen)
+    local sub = cached[key]
+    if not sub then
+        sub = NativeUI.CreateMenu(parent._Title, tostring(text):upper())
+        UI.pool:Add(sub)
+        hook(sub)
+        cached[key] = sub
+    end
+    sub._nmOnOpen = onOpen
+    local item = NativeUI.CreateItem(text, description or '')
+    parent:AddItem(item)
+    parent:BindMenuToItem(sub, item)
+    return sub, item
 end
 
 function UI.Button(menu, text, description, fn, right)
@@ -216,9 +305,10 @@ function UI.Button(menu, text, description, fn, right)
     return item
 end
 
--- A row the player can't use (a feature the server or GTA VI doesn't allow).
-function UI.Disabled(menu, text, description)
+-- A row the player can't use (a feature the server or GTA VI doesn't allow), or a line of information.
+function UI.Disabled(menu, text, description, right)
     local item = NativeUI.CreateItem(text, description or '')
+    if right then item:RightLabel(right) end
     item:Enabled(false)
     menu:AddItem(item)
     return item
@@ -229,6 +319,15 @@ function UI.Check(menu, text, description, checked, fn)
     item._nmCheck = fn
     menu:AddItem(item)
     return item
+end
+
+-- A checkbox kept in the saved settings under `key` (vMenu saves these with "Save Personal Settings").
+function UI.SettingCheck(menu, text, description, key, default, fn)
+    local value = nMenu.GetSetting(key, default or false)
+    return UI.Check(menu, text, description, value, function(checked)
+        nMenu.SetSetting(key, checked)
+        if fn then fn(checked) end
+    end)
 end
 
 -- A list: `onChange(index, item)` as it scrolls, `onSelect(index, item)` on Enter.
@@ -266,17 +365,39 @@ function UI.Confirm(item, label, fn)
             nMenu.Notify(('Press again to confirm: %s'):format(label))
         end
     end
+    return item
 end
 
 -- The main menu: built once permissions arrive; modules add their parts (nMenu.AddModule).
 local modules = {}
 
--- section: 'main' (the main menu), 'player' (Player Related Options) or 'world' (World Related Options).
+-- section: 'main' (the main menu), 'player' (Player Related Options), 'vehicle' (Vehicle Related Options) or
+-- 'world' (World Related Options). Lower `order` comes first.
 function nMenu.AddModule(section, order, build)
     modules[#modules + 1] = { section = section, order = order, build = build }
 end
 
 local mainMenu
+
+local function buildInto(menu, section, from, to)
+    for _, m in ipairs(modules) do
+        if m.section == section and m.order >= from and m.order < to then
+            local ok, err = pcall(m.build, menu)
+            if not ok then print('^1nMenu: menu build error: ' .. tostring(err) .. '^7') end
+        end
+    end
+end
+
+-- A category submenu, only when it would hold something (vMenu leaves empty categories out).
+local function category(section, text, description)
+    local sub = UI.Sub(mainMenu, text, description)
+    buildInto(sub, section, -math.huge, math.huge)
+    if #sub.Items == 0 then
+        mainMenu:RemoveItemAt(#mainMenu.Items)
+        return nil
+    end
+    return sub
+end
 
 local function buildMain()
     if mainMenu then
@@ -285,32 +406,15 @@ local function buildMain()
         mainMenu = UI.Menu('nMenu', 'Main Menu')
     end
     table.sort(modules, function(a, b) return a.order < b.order end)
-    local function section(name)
-        for _, m in ipairs(modules) do
-            if m.section == name then
-                local ok, err = pcall(m.build, name == 'main' and mainMenu or nMenu.Sections[name])
-                if not ok then print('^1nMenu: menu build error: ' .. tostring(err) .. '^7') end
-            end
-        end
-    end
     nMenu.Sections = {}
-    -- vMenu's layout: online players and bans first, then the player and world sections, then the rest.
-    for _, m in ipairs(modules) do
-        if m.section == 'main' and m.order < 100 then
-            local ok, err = pcall(m.build, mainMenu)
-            if not ok then print('^1nMenu: menu build error: ' .. tostring(err) .. '^7') end
-        end
-    end
-    nMenu.Sections.player = UI.Sub(mainMenu, 'Player Related Options', 'Open this submenu for player related options.')
-    section('player')
-    nMenu.Sections.world = UI.Sub(mainMenu, 'World Related Options', 'Open this submenu for world related options.')
-    section('world')
-    for _, m in ipairs(modules) do
-        if m.section == 'main' and m.order >= 100 then
-            local ok, err = pcall(m.build, mainMenu)
-            if not ok then print('^1nMenu: menu build error: ' .. tostring(err) .. '^7') end
-        end
-    end
+    -- vMenu's layout: online players and bans first, then the categories, then voice, misc and about.
+    buildInto(mainMenu, 'main', -math.huge, 100)
+    nMenu.Sections.player = category('player', 'Player Related Options',
+        'Open this submenu for player related subcategories.')
+    nMenu.Sections.vehicle = category('vehicle', 'Vehicle Related Options',
+        'Open this submenu for vehicle related subcategories.')
+    nMenu.Sections.world = category('world', 'World Related Options', 'Open this submenu for world related options.')
+    buildInto(mainMenu, 'main', 100, math.huge)
 end
 
 function nMenu.ToggleMenu()
@@ -319,7 +423,7 @@ function nMenu.ToggleMenu()
         TriggerServerEvent('nMenu:requestPermissions')
         return
     end
-    if nMenu.Config.menu_staff_only and not nMenu.Allowed('Staff') then
+    if Config.menu_staff_only and not nMenu.Allowed('Staff') then
         nMenu.Notify('~r~nMenu is staff only on this server.')
         return
     end
@@ -364,7 +468,7 @@ local function groundZ(x, y)
 end
 
 -- Moves the player (or the vehicle they drive) to x, y, z. findGround: z is unknown (a waypoint), use the ground
--- there. Call from a thread. Returns true when they arrived.
+-- there. heading in radians. Call from a thread. Returns true when they arrived.
 function nMenu.Teleport(x, y, z, findGround, heading)
     if teleporting then
         nMenu.Notify('~r~Already teleporting.')
@@ -381,7 +485,6 @@ function nMenu.Teleport(x, y, z, findGround, heading)
     RequestCollisionAtCoord(target)
     SetEntityCoordsNoOffset(e, target, false, true, true, -1.0)
     local deadline = GetGameTimer() + 8000
-    local arrived = false
     while GetGameTimer() < deadline do
         RequestCollisionAtCoord(target)
         if findGround then
@@ -393,15 +496,11 @@ function nMenu.Teleport(x, y, z, findGround, heading)
                 SetEntityCoordsNoOffset(e, target, false, true, true, -1.0)
             end
         elseif HasCollisionLoadedAroundEntity(e) then
-            arrived = true
             break
         end
         Wait(0)
     end
-    if not arrived and not findGround then
-        -- Collision never reported loaded; leave them where they are, as at the target.
-        arrived = true
-    end
+    local arrived = true
     if findGround then
         -- No ground found under the waypoint: go back.
         SetEntityCoordsNoOffset(e, origin, false, true, true, -1.0)
@@ -413,7 +512,6 @@ function nMenu.Teleport(x, y, z, findGround, heading)
     SetEntityVelocity(e, vector3(0.0, 0.0, 0.0))
     FreezeEntityPosition(e, false)
     teleporting = false
-    if arrived then nMenu.LastTeleportFrom = origin end
     return arrived
 end
 
@@ -437,6 +535,10 @@ nMenu.SlowTicks = {}  -- about twice a second
 function nMenu.OnTick(fn) nMenu.Ticks[#nMenu.Ticks + 1] = fn end
 function nMenu.OnSlowTick(fn) nMenu.SlowTicks[#nMenu.SlowTicks + 1] = fn end
 
+-- Respawns: GTA VI respawns the player itself. 'nMenu:respawned' fires (locally) when the player is alive again after
+-- dying, or has a new ped; vMenu restores appearance and weapons then.
+local lastPed, wasDead = 0, false
+
 CreateThread(function()
     local slow = 0
     while true do
@@ -455,6 +557,12 @@ CreateThread(function()
                 local ok, err = pcall(fn, ped)
                 if not ok then print('^1nMenu tick: ' .. tostring(err) .. '^7') end
             end
+            local dead = IsEntityDead(ped)
+            if dead and not wasDead then TriggerEvent('nMenu:died') end
+            if (wasDead and not dead) or (lastPed ~= 0 and ped ~= lastPed and not dead) then
+                TriggerEvent('nMenu:respawned')
+            end
+            wasDead, lastPed = dead, ped
         end
         if #notes > 0 then drawNotes() end
     end
@@ -463,7 +571,9 @@ end)
 -- Ask for permissions once the game has placed the player (client scripts start before the engine's own spawn).
 CreateThread(function()
     while GetIsLoadingScreenActive() do Wait(100) end
+    lastPed = PlayerPedId()
     TriggerServerEvent('nMenu:requestPermissions')
+    TriggerEvent('nMenu:spawned')
 end)
 
 -- Leave nothing behind when the resource stops: NUI focus and anything a module holds (modules add handlers).

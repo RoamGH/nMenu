@@ -1,0 +1,12 @@
+[package]
+name = "luaparse"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Compiles every Lua file given (Lua 5.4, the version Roam's client (mlua) and server run) without running it, and
+# prints syntax errors. Used by tools/check.py.
+[dependencies]
+mlua = { version = "0.10", features = ["lua54", "vendored"] }
+
+[workspace]
