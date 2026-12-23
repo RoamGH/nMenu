@@ -24,6 +24,10 @@ body shape controls, and every piece of clothing (roam-docs/spec/CHARACTER.md se
   cosmetic  the makeup items (putting makeup on takes the old makeup off, as the trainer does)
   presets   whole-face starting points by gender (the catalogue's tagged character presets)
   npc       for pieces that NPC models own: a donor model and its named outfit, so a refused piece can be streamed
+  garment   the trainer's wardrobe browser (clothing.rs): each clothing item's subtype and colour, as indices of
+            `subtypes` (labels by wardrobe slot and kit Style, tools/garment_styles.json from the trainer's
+            garment_styles.rs) and `colours` (the kit's colour tag, else a colour word in the name's variant, else the
+            nearest colour to its first shop swatch)
 """
 import json
 import os
@@ -43,6 +47,52 @@ SHAPE_STATE = 0x44E21C90
 HAIR_EXTRA = 0x5438003C
 HAIR_COLOUR = 0x83BC550A
 MAX_DONORS = 2
+CLOTHING = {'tops', 'bottoms', 'shoes', 'underwear', 'bags', 'other', 'hats', 'glasses', 'jewellery'}
+
+# clothing.rs COLOURS: name, colour tag (0xe60617ae), menu chip RGB.
+COLOURS = [
+    ('Beige', 0x3cc8e1de, 0xd8c4a0), ('Black', 0x2a13d29a, 0x161616), ('Blue', 0x8a5573ea, 0x397ada),
+    ('Brown', 0x456ebf8c, 0x84532e), ('Cream', 0x38139f69, 0xffefcb), ('Gold', 0x4d12dee9, 0xdfb549),
+    ('Green', 0x55cea188, 0x3a9953), ('Grey', 0x8372a35f, 0x828282), ('Heather grey', 0xb64fdfce, 0xaaaab1),
+    ('Khaki', 0x3fa6410d, 0xb6a278), ('Navy', 0xc488f68b, 0x20335b), ('Olive', 0xad0cee93, 0x74783e),
+    ('Orange', 0x8dd3e414, 0xea802e), ('Pink', 0xb54a6d61, 0xf386ae), ('Purple', 0x9ed95524, 0x8b4ebe),
+    ('Red', 0x9872324c, 0xcc3032), ('Silver', 0x890b94b9, 0xbfc5cc), ('White', 0x875a01c9, 0xf8f8f8),
+    ('Yellow', 0x982c418f, 0xf4d638), ('Multicolour', 0xf90074d1, 0xaa78ab),
+]
+COLOUR_WORDS = {
+    'gray': 'grey', 'charcoal': 'grey', 'gunmetal': 'grey', 'platinum': 'silver', 'steel': 'silver',
+    'ivory': 'cream', 'ecru': 'cream', 'tan': 'beige', 'sandstone': 'beige', 'nude': 'beige', 'walnut': 'brown',
+    'chestnut': 'brown', 'russet': 'brown', 'burgundy': 'red', 'scarlet': 'red', 'cranberry': 'red', 'ruby': 'red',
+    'turquoise': 'blue', 'aqua': 'blue', 'teal': 'blue', 'cyan': 'blue', 'magenta': 'pink', 'fuchsia': 'pink',
+    'coral': 'pink', 'raspberry': 'pink', 'lilac': 'purple', 'violet': 'purple', 'lime': 'green', 'apricot': 'orange',
+    'ginger': 'orange',
+}
+
+
+def colour(tag, label, swatch):
+    """clothing.rs colour(): the colour tag, else the variant's words, else the nearest chip to the swatch."""
+    for name, t, _ in COLOURS:
+        if t == tag:
+            return name
+    if label.endswith(')') and ' (' in label:
+        variant = label[:-1].rsplit(' (', 1)[1].lower()
+        word = ''
+        for ch in variant + ' ':
+            if 'a' <= ch <= 'z':
+                word += ch
+                continue
+            if word:
+                w = COLOUR_WORDS.get(word, word)
+                for name, _, _ in COLOURS:
+                    if name.lower() == w:
+                        return name
+            word = ''
+    if swatch is None:
+        return 'Unspecified'
+
+    def dist(rgb):
+        return sum((((swatch >> s) & 255) - ((rgb >> s) & 255)) ** 2 for s in (0, 8, 16))
+    return min((c for c in COLOURS if c[0] != 'Multicolour'), key=lambda c: dist(c[2]))[0]
 
 
 def main():
@@ -79,6 +129,18 @@ def main():
             if t in groups:
                 mask |= 1 << groups.index(t)
         return tone, mask, m.get('model') or 0, m.get('normal') or 0
+    with open(os.path.join(HERE, 'garment_styles.json'), encoding='utf-8') as f:
+        style_table = json.load(f)
+    style_label = {(a, b): c for a, b, c in style_table['styles']}
+    garment_tags = {int(k): v for k, v in cat.get('garmentTags', {}).items()}
+    palettes = {int(k): v for k, v in cat['palettes'].items()}
+    subtypes, colours, garment = [], [], {}
+
+    def index(lst, v):
+        if v not in lst:
+            lst.append(v)
+        return lst.index(v)
+
     pieces = {'female': {}, 'male': {}}
     seen = set()
     used_items = set()
@@ -106,6 +168,11 @@ def main():
                     entry += ['%016X' % model, '%016X' % normal]
             pieces[g].setdefault(kind, []).append(entry)
             used_items.add(item)
+            if kind in CLOTHING and str(item) not in garment:
+                style, tag = (garment_tags.get(item) or [0, 0])[:2]
+                sub = style_label.get((slots.get(item, 0), style), style_table['fallback'])
+                pal = palettes.get(item)
+                garment[str(item)] = [index(subtypes, sub), index(colours, colour(tag, name, pal[0] if pal else None))]
     for g in pieces.values():
         for lst in g.values():
             lst.sort(key=lambda k: k[2].lower())
@@ -191,6 +258,7 @@ def main():
         'groups': groups,
         'builds': builds,
         'npc': {'models': model_out, 'sources': npc},
+        'garment': {'subtypes': subtypes, 'colours': colours, 'items': garment},
     }
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, 'w', encoding='utf-8', newline='\n') as f:

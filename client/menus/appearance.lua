@@ -196,7 +196,89 @@ local function clothingTypes(g)
     return list
 end
 
--- Clothes and/or props ('clothes', 'props' or both), one list per type, then Take Off.
+-- A type's pieces by subtype, then by colour (the trainer's wardrobe browser, clothing.rs): subtypes from the kit's
+-- wardrobe slot and Style, colours from its colour tag (data/appearance.json "garment"). Both sorted by name.
+local function subtypesOf(t)
+    if t.subs then return t.subs end
+    local g = L.Catalogue().garment or { subtypes = {}, colours = {}, items = {} }
+    local subs, byName = {}, {}
+    for _, e in ipairs(t.entries) do
+        local info = g.items[tostring(e[1])]
+        local subName = info and g.subtypes[info[1] + 1] or 'Other styles'
+        local colourName = info and g.colours[info[2] + 1] or 'Unspecified'
+        local sub = byName[subName]
+        if not sub then
+            sub = { name = subName, entries = {}, colours = {}, byColour = {} }
+            byName[subName] = sub
+            subs[#subs + 1] = sub
+        end
+        sub.entries[#sub.entries + 1] = e
+        local c = sub.byColour[colourName]
+        if not c then
+            c = { name = colourName, entries = {} }
+            sub.byColour[colourName] = c
+            sub.colours[#sub.colours + 1] = c
+        end
+        c.entries[#c.entries + 1] = e
+    end
+    table.sort(subs, function(a, b) return a.name < b.name end)
+    for _, sub in ipairs(subs) do table.sort(sub.colours, function(a, b) return a.name < b.name end) end
+    t.subs = subs
+    return subs
+end
+
+-- A list of clothing pieces; scrolling puts each on. Starts at a worn one.
+local function clothingList(menu, title, entries, worn, help)
+    if #entries == 0 then return false end
+    local labels, at = {}, 1
+    for i, e in ipairs(entries) do
+        labels[i] = e[3]
+        if worn[e[1]] and at == 1 then at = i end
+    end
+    pieceList(menu, title, labels, labels, at, help or 'Scroll to try them on.', function(index)
+        local e = entries[index]
+        if e then L.Queue({ add = L.EntryKeys(e) }) end
+    end)
+    return true
+end
+
+local function wornIn(entries, worn)
+    for _, e in ipairs(entries) do
+        if worn[e[1]] then return e end
+    end
+end
+
+local function countLabel(n, wornEntry)
+    return wornEntry and ('%d, worn'):format(n) or tostring(n)
+end
+
+-- A subtype: every piece, then one list per colour.
+local function subtypeMenu(sub)
+    return function(menu)
+        local worn = wornSet()
+        clothingList(menu, 'All Colours', sub.entries, worn)
+        for _, c in ipairs(sub.colours) do
+            clothingList(menu, c.name, c.entries, worn, ('%s %s. Scroll to try them on.'):format(c.name, sub.name:lower()))
+        end
+    end
+end
+
+-- A type (one game slot): every piece, then its subtypes; a type with one subtype lists its colours here.
+local function typeMenu(t)
+    return function(menu)
+        local worn = wornSet()
+        local subs = subtypesOf(t)
+        if #subs == 1 then return subtypeMenu(subs[1])(menu) end
+        clothingList(menu, 'All ' .. t.name, t.entries, worn)
+        for _, sub in ipairs(subs) do
+            local _, item = UI.Sub(menu, sub.name, ('%d pieces, by colour.'):format(#sub.entries), subtypeMenu(sub))
+            item:RightLabel(countLabel(#sub.entries, wornIn(sub.entries, worn)))
+        end
+    end
+end
+
+-- Clothes and/or props ('clothes', 'props' or both): a submenu per type (then subtype, then colour), then Take Off.
+-- A search lists the matching pieces of each type here instead.
 local function typesMenu(groups)
     local want = {}
     for _, gname in ipairs(groups) do want[gname] = true end
@@ -208,21 +290,21 @@ local function typesMenu(groups)
         for _, t in ipairs(clothingTypes(currentGender())) do
             if want[t.group] then
                 present[#present + 1] = t
-                local list, labels, at = {}, {}, 1
-                for _, e in ipairs(t.entries) do
-                    if found(menu, e[3], t.name) then
-                        list[#list + 1] = e
-                        labels[#labels + 1] = e[3]
-                        if worn[e[1]] and at == 1 then at = #list end
+                if menu._nmSearch then
+                    local list = {}
+                    for _, e in ipairs(t.entries) do
+                        local g = L.Catalogue().garment
+                        local info = g and g.items[tostring(e[1])]
+                        if found(menu, e[3], t.name, info and g.subtypes[info[1] + 1], info and g.colours[info[2] + 1]) then
+                            list[#list + 1] = e
+                        end
                     end
-                end
-                if #list > 0 then
+                    any = clothingList(menu, t.name, list, worn, 'Scroll to try them on.') or any
+                else
                     any = true
-                    pieceList(menu, t.name, labels, labels, at, 'Scroll to try them on. Pieces in different lists are '
-                        .. 'worn together.', function(index)
-                            local e = list[index]
-                            if e then L.Queue({ add = L.EntryKeys(e) }) end
-                        end)
+                    local _, item = UI.Sub(menu, t.name, ('%d pieces by style and colour. Pieces of different types are '
+                        .. 'worn together; pieces of one type replace each other.'):format(#t.entries), typeMenu(t))
+                    item:RightLabel(countLabel(#t.entries, wornIn(t.entries, worn)))
                 end
             end
         end
