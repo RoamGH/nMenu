@@ -87,7 +87,9 @@ RegisterNetEvent('nMenu:personalLock', function(netId, locked)
     local src = tonumber(source)
     netId = tonumber(netId)
     if not netId or not nMenu.Require(src, 'PersonalVehicle.LockDoors') or not DoesEntityExist(netId) then return end
-    if not isOwnSpawn(src, netId) then return end
+    if not isOwnSpawn(src, netId) then
+        return TriggerClientEvent('nMenu:notify', src, '~r~Only vehicles you spawned with nMenu can be locked.')
+    end
     SetVehicleDoorsLocked(netId, locked and 2 or 1)
 end)
 
@@ -95,7 +97,9 @@ RegisterNetEvent('nMenu:personalAlarm', function(netId, on)
     local src = tonumber(source)
     netId = tonumber(netId)
     if not netId or not nMenu.Require(src, 'PersonalVehicle.ToggleAlarm') or not DoesEntityExist(netId) then return end
-    if not isOwnSpawn(src, netId) then return end
+    if not isOwnSpawn(src, netId) then
+        return TriggerClientEvent('nMenu:notify', src, '~r~Only vehicles you spawned with nMenu can be controlled this way.')
+    end
     SetVehicleAlarm(netId, on == true)
 end)
 

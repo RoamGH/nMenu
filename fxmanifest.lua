@@ -22,6 +22,7 @@ server_scripts {
 client_scripts {
     '@NativeUI/NativeUI.lua',
     'client/core.lua',
+    'client/lib/*.lua',
     'client/menus/*.lua',
 }
 
