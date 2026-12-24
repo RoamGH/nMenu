@@ -48,6 +48,7 @@ function Vehicles.Spawn(name, why, inside, replace)
         nMenu.Notify('~r~The vehicle was created but has not reached your game yet.')
         return nil
     end
+    Vehicles.RemoveTracker(veh)
     if inside then
         SetPedIntoVehicle(PlayerPedId(), veh, -1)
     end
@@ -122,13 +123,34 @@ function Vehicles.PutInSlot(veh, slot, part)
     return true
 end
 
--- Puts a saved list of mod items back on (Saved Vehicles): each into its own slot.
+-- Trackers (the trainer's garage.rs remove_tracker, the scripts' own removal): a vehicle the game builds can come
+-- with one in its `tracker` slot (advanced_tracker or integrated_tracker), and a mod shop won't take a tracked car.
+local TRACKER_SLOT = nMenu.Joaat('tracker')
+local TRACKERS = { [TRACKER_SLOT] = true, [nMenu.Joaat('advanced_tracker')] = true, [nMenu.Joaat('integrated_tracker')] = true }
+
+-- Takes the vehicle's tracker out: what's in the tracker slot comes off, then both tracker items by name if it
+-- stayed. Returns whether the slot is empty afterwards.
+function Vehicles.RemoveTracker(veh)
+    local fitted = Vehicles.Fitted(veh, TRACKER_SLOT)
+    if fitted == 0 then return true end
+    _RemoveModItemFromVehicle(veh, fitted)
+    if Vehicles.Fitted(veh, TRACKER_SLOT) ~= 0 then
+        for item in pairs(TRACKERS) do _RemoveModItemFromVehicle(veh, item) end
+    end
+    return Vehicles.Fitted(veh, TRACKER_SLOT) == 0
+end
+
+-- Puts a saved list of mod items back on (Saved Vehicles): each into its own slot. Trackers stay off.
 function Vehicles.ApplyMods(veh, mods)
     local fitted = 0
     for _, item in ipairs(mods or {}) do
         local slot = nMenu.U32(_GetVehicleModItemSlot(item))
-        if slot ~= 0 and Vehicles.PutInSlot(veh, slot, item) then fitted = fitted + 1 end
+        if slot ~= 0 and slot ~= TRACKER_SLOT and not TRACKERS[nMenu.U32(item)]
+            and Vehicles.PutInSlot(veh, slot, item) then
+            fitted = fitted + 1
+        end
     end
+    Vehicles.RemoveTracker(veh)
     return fitted
 end
 
