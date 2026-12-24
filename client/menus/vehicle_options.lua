@@ -346,7 +346,7 @@ nMenu.AddModule('vehicle', 10, function(section)
                         if not SetVehicleNumberPlateText then
                             return nMenu.Notify('~r~This needs a newer Roam client (plate text natives).')
                         end
-                        local current = (GetVehicleNumberPlateText(veh) or ''):gsub('^%s+', ''):gsub('%s+$', '')
+                        local current = tostring(GetVehicleNumberPlateText(veh) or ''):gsub('^%s+', ''):gsub('%s+$', '')
                         local text = nMenu.Input('License plate text', current, 8)
                         if not text then return end
                         SetVehicleNumberPlateText(veh, text)
