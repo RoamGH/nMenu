@@ -82,3 +82,46 @@ function W.ModOn(ped, mod)
     if not obj or obj == 0 then return false end
     return _IsWeaponModOnWeaponObject(obj, mod)
 end
+
+-- Kept mods (the trainer's weapon_mods.rs): the game keeps mods on the gun's object only, so a gun drawn again comes
+-- back without them. Each weapon's picks are kept (KVP "weaponmods") and fitted again while it's in your hands.
+local kept
+local function keptMods()
+    if not kept then
+        kept = {}
+        local ok, t = pcall(json.decode, GetResourceKvpString('weaponmods') or '')
+        if ok and type(t) == 'table' then
+            for k, v in pairs(t) do if type(v) == 'table' then kept[nMenu.U32(k)] = v end end
+        end
+    end
+    return kept
+end
+local function saveKept()
+    local out = {}
+    for k, v in pairs(keptMods()) do if #v > 0 then out[tostring(k)] = v end end
+    SetResourceKvp('weaponmods', json.encode(out))
+end
+
+-- Keeps `mod` for the weapon in place of the kept ones in `part` (nil: only clears the part).
+function W.Keep(weapon, part, mod)
+    local list = {}
+    for _, m in ipairs(keptMods()[weapon] or {}) do
+        local inPart = false
+        for _, pm in ipairs(part or {}) do if pm.hash == m then inPart = true end end
+        if not inPart then list[#list + 1] = m end
+    end
+    if mod then list[#list + 1] = mod end
+    keptMods()[weapon] = list
+    saveKept()
+end
+
+-- Twice a second: the gun in your hands gets back any kept mod it lost.
+nMenu.OnSlowTick(function(ped)
+    local _, held = GetCurrentPedWeapon(ped, 0, false)
+    held = nMenu.U32(held)
+    local list = keptMods()[held]
+    if not list or #list == 0 then return end
+    for _, m in ipairs(list) do
+        if not W.ModOn(ped, m) then GiveWeaponComponentToPed(ped, held, m) end
+    end
+end)
