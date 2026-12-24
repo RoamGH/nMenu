@@ -95,7 +95,7 @@ Options, Voice Chat Settings, Misc Settings, About nMenu.
 | Online Players | private message (staff with `SeePrivateMessages` see copies), teleport to player (into their vehicle when a seat is free), waypoint (a map blip), spectate (players in range), summon, kill, kick, temp ban (1 hour to 30 days), perm ban, identifiers; DontKickMe/DontBanMe honoured | trainer travel.rs (teleport), cam.rs (spectate camera) |
 | Banned Players | list, details, unban; bans persist in the server KVP and are refused at connect | |
 | Player Options | god mode, unlimited stamina, fast run, fast swim, no ragdoll, never wanted, clear wanted level, everyone ignores player, stay in vehicle, heal, armor, clean/dry/wet clothes, clear blood, suicide, vehicle autopilot (waypoint, wander, stop), freeze | features.rs |
-| Vehicle Options | god mode (+ engine/visual/wheels/ramp/auto repair), repair, keep clean, wash, Mod Menu (presets + every part slot), Vehicle Colors (GTA VI paint slots), Liveries (livery parts + number), engine toggle, doors, windows, lights, tires, freeze, power (top speed), bike seatbelt, speed limiter, disable siren, highbeams on honk, engine always on, infinite fuel, plane turbulence, anchor boat, vehicle health display, flip, alarm, cycle seats, destroy engine, delete | world/vehicle.rs, garage.rs |
+| Vehicle Options | god mode (+ engine/visual/wheels/ramp/auto repair), repair, keep clean, wash, Mod Menu (presets + every part slot), Vehicle Colors (GTA VI paint slots), Liveries (livery parts + number), engine toggle, doors, windows, lights, tires, freeze, power (top speed), bike seatbelt, speed limiter, disable siren, highbeams on honk, engine always on, infinite fuel, plane turbulence, anchor boat, vehicle health display, flip, alarm, cycle seats, destroy engine, delete, license plate text (Roam's SetVehicleNumberPlateText) | world/vehicle.rs, garage.rs, plate.rs |
 | Vehicle Spawner | spawn by name, spawn inside, replace previous, 21 classes; vehicles are made on the server so everyone sees them | garage.rs (catalogue, classes) |
 | Saved Vehicles | save (model + every mod item), spawn, rename, replace, delete (KVP) | garage.rs (mods) |
 | Personal Vehicle | set, engine, lights, kick passengers, lock doors, doors, horn, alarm, blip | world/vehicle.rs |
@@ -131,7 +131,7 @@ Options, Voice Chat Settings, Misc Settings, About nMenu.
 | Set wanted level (raising it) | No GTA VI native; only clearing is offered |
 | Set blood level | GTA VI's blood damage packs aren't known yet |
 | Player scenarios | GTA VI's scenario names aren't known yet |
-| License plate text and type | No native; GTA VI plates are only written through engine memory |
+| License plate type | No native sets it in GTA VI |
 | Vehicle extras (components), BypassExtraDamage | No extras natives in GTA VI |
 | Neon underglow | No neon natives |
 | Torque multiplier | No native (power is GTA VI's top speed modifier) |

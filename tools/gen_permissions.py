@@ -24,7 +24,6 @@ UNSUPPORTED_ACES = {
     'PlayerOptions.Superjump': 'GTA VI has no super jump native',
     'PlayerOptions.SetBlood': 'GTA VI\'s blood damage packs are not known yet',
     'PlayerOptions.Scenarios': 'GTA VI\'s scenario names are not known yet',
-    'VehicleOptions.ChangePlate': 'no native sets plate text in GTA VI (only engine memory writes)',
     'VehicleOptions.Components': 'GTA VI has no vehicle extras natives',
     'VehicleOptions.Invisible': 'Roam does not sync visibility',
     'VehicleOptions.TorqueMultiplier': 'GTA VI has no torque multiplier native',

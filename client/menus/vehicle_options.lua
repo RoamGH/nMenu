@@ -338,6 +338,21 @@ nMenu.AddModule('vehicle', 10, function(section)
                 UI.SettingCheck(menu, 'Bike Seatbelt', 'Prevents you from being knocked off your bike.', 'vehicle.seatbelt', false)
             end
             if A('VehicleOptions.SpeedLimiter') then speedLimiter(menu) end
+            if A('VehicleOptions.ChangePlate') then
+                UI.Button(menu, 'Set License Plate Text', 'Enter a custom license plate for your vehicle (up to 8 characters).',
+                    function()
+                        local veh = nMenu.RequireDriver()
+                        if not veh then return end
+                        if not SetVehicleNumberPlateText then
+                            return nMenu.Notify('~r~This needs a newer Roam client (plate text natives).')
+                        end
+                        local current = (GetVehicleNumberPlateText(veh) or ''):gsub('^%s+', ''):gsub('%s+$', '')
+                        local text = nMenu.Input('License plate text', current, 8)
+                        if not text then return end
+                        SetVehicleNumberPlateText(veh, text)
+                        nMenu.Notify('License plate text set.')
+                    end)
+            end
             if A('VehicleOptions.NoSiren') then
                 UI.SettingCheck(menu, 'Disable Siren', 'Mutes your vehicle\'s siren.', 'vehicle.nosiren', false, function(on)
                     local veh = nMenu.DrivenVehicle()
