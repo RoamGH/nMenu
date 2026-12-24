@@ -83,6 +83,37 @@ function W.ModOn(ped, mod)
     return _IsWeaponModOnWeaponObject(obj, mod)
 end
 
+-- A mod's slot on a weapon, as the game's helper works it out (the trainer's weapon_mods.rs slot()): mods tagged
+-- weapon-slotted (0x3AA8CD12) and the ammo item take the weapon's slots, the rest its default ammo item's. 0 when it
+-- doesn't fit (slotid_none).
+local function valid(k) return k ~= 0 and _ItemdatabaseIsKeyValid(k, 0) == true end
+function W.ModSlot(mod, weapon)
+    local ammo = nMenu.U32(_0x2e5b68ebd9a750a6(weapon))
+    local container = weapon
+    if mod ~= ammo and not _ItemdatabaseDoesItemHaveTag(mod, 0x3AA8CD12, 0) and valid(ammo) then container = ammo end
+    if not valid(mod) or not valid(container) then return 0 end
+    local slot = nMenu.U32(_ItemdatabaseGetDefaultItemSlot(mod, container, 0))
+    return slot == 0xA1212100 and 0 or slot
+end
+
+-- Fits a mod to the weapon (call from a thread). Every gun has a mod in each slot and the game won't add a second, so
+-- the mods in the new one's slot come off first, as the trainer's fit() does. Returns whether it's on.
+function W.Fit(ped, weapon, mod)
+    weapon, mod = nMenu.U32(weapon), nMenu.U32(mod)
+    local slot = W.ModSlot(mod, weapon)
+    if slot == 0 then return false end
+    local obj = GetCurrentPedWeaponEntityIndex(ped, 0)
+    if obj and obj ~= 0 then
+        local _, on = _0xa090bb4e508adb54(obj, OutArray())
+        for _, m in ipairs(type(on) == 'table' and on or {}) do
+            m = nMenu.U32(m)
+            if m ~= mod and W.ModSlot(m, weapon) == slot then RemoveWeaponComponentFromPed(ped, weapon, m) end
+        end
+    end
+    GiveWeaponComponentToPed(ped, weapon, mod)
+    return W.ModOn(ped, mod)
+end
+
 -- Kept mods (the trainer's weapon_mods.rs): the game keeps mods on the gun's object only, so a gun drawn again comes
 -- back without them. Each weapon's picks are kept (KVP "weaponmods") and fitted again while it's in your hands.
 local kept
@@ -122,6 +153,6 @@ nMenu.OnSlowTick(function(ped)
     local list = keptMods()[held]
     if not list or #list == 0 then return end
     for _, m in ipairs(list) do
-        if not W.ModOn(ped, m) then GiveWeaponComponentToPed(ped, held, m) end
+        if not W.ModOn(ped, m) then W.Fit(ped, held, m) end
     end
 end)

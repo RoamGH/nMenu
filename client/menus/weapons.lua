@@ -60,8 +60,7 @@ local function weaponMenu(menu, w)
                     nMenu.Notify(part .. ': default.')
                 else
                     local m = mods[index - 1]
-                    GiveWeaponComponentToPed(p, w.hash, m.hash)
-                    if W.ModOn(p, m.hash) then
+                    if W.Fit(p, w.hash, m.hash) then
                         W.Keep(w.hash, mods, m.hash)
                         nMenu.Notify(m.label .. ' fitted.')
                     else
