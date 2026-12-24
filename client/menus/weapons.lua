@@ -55,16 +55,17 @@ local function weaponMenu(menu, w)
                 local p = PlayerPedId()
                 if not W.Has(p, w.hash) then return nMenu.Notify('~r~You don\'t have this weapon.') end
                 if index == 1 then
-                    for _, m in ipairs(mods) do RemoveWeaponComponentFromPed(p, w.hash, m.hash) end
+                    if not W.Unfit(p, w.hash, mods) then return nMenu.Notify('~r~Hold the weapon to change its mods.') end
                     W.Keep(w.hash, mods, nil)
                     nMenu.Notify(part .. ': default.')
                 else
                     local m = mods[index - 1]
-                    if W.Fit(p, w.hash, m.hash) then
+                    local fitted, why = W.Fit(p, w.hash, m.hash)
+                    if fitted then
                         W.Keep(w.hash, mods, m.hash)
                         nMenu.Notify(m.label .. ' fitted.')
                     else
-                        nMenu.Notify('~r~That mod doesn\'t fit this weapon.')
+                        nMenu.Notify('~r~' .. m.label .. ': ' .. why)
                     end
                 end
             end)

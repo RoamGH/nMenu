@@ -96,22 +96,56 @@ function W.ModSlot(mod, weapon)
     return slot == 0xA1212100 and 0 or slot
 end
 
--- Fits a mod to the weapon (call from a thread). Every gun has a mod in each slot and the game won't add a second, so
--- the mods in the new one's slot come off first, as the trainer's fit() does. Returns whether it's on.
+-- The weapon object in the ped's hands when it's `weapon` (mods live on that object), waiting up to a second after
+-- equipping it. nil when the ped doesn't have it or the game gave no object.
+local function heldObject(ped, weapon)
+    if not W.Has(ped, weapon) then return nil end
+    for i = 1, 30 do
+        local _, held = GetCurrentPedWeapon(ped, 0, false)
+        if nMenu.U32(held) == weapon then
+            local obj = GetCurrentPedWeaponEntityIndex(ped, 0)
+            if obj and obj ~= 0 then return obj end
+        elseif i == 1 then
+            W.Equip(ped, weapon)
+        end
+        Wait(33)
+    end
+end
+
+-- Takes mods off the weapon in the ped's hands (the trainer's None: `_REMOVE_WEAPON_OBJECT_COMPONENT` for each one on
+-- it). Call from a thread. Returns false when the weapon isn't in the ped's hands.
+function W.Unfit(ped, weapon, mods)
+    local obj = heldObject(ped, nMenu.U32(weapon))
+    if not obj then return false end
+    for _, m in ipairs(mods) do
+        local h = nMenu.U32(m.hash or m)
+        if _IsWeaponModOnWeaponObject(obj, h) then _RemoveWeaponObjectComponent(obj, h) end
+    end
+    return true
+end
+
+-- Fits a mod to the weapon in the ped's hands, the trainer's fit() (weapon_mods.rs): the mods on the object in the new
+-- one's slot come off (`_REMOVE_WEAPON_OBJECT_COMPONENTS`), then `_ADD_WEAPON_OBJECT_COMPONENTS` on the object. Call
+-- from a thread. Returns true, or false and why.
 function W.Fit(ped, weapon, mod)
     weapon, mod = nMenu.U32(weapon), nMenu.U32(mod)
+    local obj = heldObject(ped, weapon)
+    if not obj then return false, 'Hold the weapon to fit mods (the game gave no weapon in your hands).' end
+    if _IsWeaponModOnWeaponObject(obj, mod) then return true end
     local slot = W.ModSlot(mod, weapon)
-    if slot == 0 then return false end
-    local obj = GetCurrentPedWeaponEntityIndex(ped, 0)
-    if obj and obj ~= 0 then
+    if slot ~= 0 then
         local _, on = _0xa090bb4e508adb54(obj, OutArray())
+        local clash = {}
         for _, m in ipairs(type(on) == 'table' and on or {}) do
             m = nMenu.U32(m)
-            if m ~= mod and W.ModSlot(m, weapon) == slot then RemoveWeaponComponentFromPed(ped, weapon, m) end
+            if m ~= mod and W.ModSlot(m, weapon) == slot then clash[#clash + 1] = m end
         end
+        if #clash > 0 then _RemoveWeaponObjectComponents(obj, KeyArray(clash)) end
     end
-    GiveWeaponComponentToPed(ped, weapon, mod)
-    return W.ModOn(ped, mod)
+    local added = _AddWeaponObjectComponents(obj, KeyArray({ mod }))
+    if added or _IsWeaponModOnWeaponObject(obj, mod) then return true end
+    if slot == 0 then return false, 'That mod doesn\'t fit this weapon (the game gives it no slot on it).' end
+    return false, 'The weapon refused that mod.'
 end
 
 -- Kept mods (the trainer's weapon_mods.rs): the game keeps mods on the gun's object only, so a gun drawn again comes
@@ -152,7 +186,9 @@ nMenu.OnSlowTick(function(ped)
     held = nMenu.U32(held)
     local list = keptMods()[held]
     if not list or #list == 0 then return end
+    local obj = GetCurrentPedWeaponEntityIndex(ped, 0)
+    if not obj or obj == 0 then return end
     for _, m in ipairs(list) do
-        if not W.ModOn(ped, m) then W.Fit(ped, held, m) end
+        if not _IsWeaponModOnWeaponObject(obj, m) then W.Fit(ped, held, m) end
     end
 end)
