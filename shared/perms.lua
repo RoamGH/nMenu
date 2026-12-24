@@ -9,7 +9,7 @@ nMenu.PermGroups = {
         'NeverWanted', 'SetWanted', 'ClearBlood', 'SetBlood', 'Ignored', 'StayInVehicle', 'MaxHealth', 'MaxArmor',
         'CleanPlayer', 'DryPlayer', 'WetPlayer', 'VehicleAutoPilotMenu', 'Freeze', 'Scenarios' },
     VehicleOptions = { 'Menu', 'God', 'KeepClean', 'Repair', 'Wash', 'Engine', 'DestroyEngine', 'BikeSeatbelt',
-        'SpeedLimiter', 'ChangePlate', 'Mod', 'Colors', 'Liveries', 'Components', 'Doors', 'Windows', 'Freeze',
+        'SpeedLimiter', 'ChangePlate', 'RemoveTracker', 'Mod', 'Colors', 'Liveries', 'Components', 'Doors', 'Windows', 'Freeze',
         'Invisible', 'TorqueMultiplier', 'PowerMultiplier', 'Flip', 'Alarm', 'CycleSeats', 'EngineAlwaysOn',
         'NoSiren', 'NoHelmet', 'Lights', 'FixOrDestroyTires', 'Delete', 'Underglow', 'FlashHighbeamsOnHonk',
         'DisableTurbulence', 'AnchorBoat', 'InfiniteFuel', 'Flares', 'PlaneBombs', 'BypassExtraDamage' },

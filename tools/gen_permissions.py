@@ -19,6 +19,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.environ.get('TEMP', '/tmp'), 'vmenu-ref', 'permissions.cfg')
 
+# nMenu's own options (not in vMenu): each ace goes after the vMenu ace named here, with a note.
+NMENU_ACES = {
+    'VehicleOptions.ChangePlate': [('VehicleOptions.RemoveTracker', 'nMenu only: Remove Tracker (the trainer\'s)')],
+}
 UNSUPPORTED_ACES = {
     'PlayerOptions.Invisible': 'Roam does not sync visibility, so an invisible player would only be invisible to themselves',
     'PlayerOptions.Superjump': 'GTA VI has no super jump native',
@@ -105,6 +109,7 @@ def main():
         '',
     ]
     skipping_weapons = False
+    pending = []
     for line in lines:
         # The GTA V weapon list (after its explanation block) and vehicle classes are replaced.
         m = re.match(r'^#\s*add_ace builtin\.everyone "vMenu\.WeaponOptions\.([A-Za-z0-9]+)" allow', line)
@@ -143,6 +148,8 @@ def main():
         m = re.search(r'"vMenu\.([A-Za-z0-9.]+)"', line)
         if m and 'add_ace' in line:
             perm = m.group(1)
+            for extra, note in NMENU_ACES.get(perm, []):
+                pending.append(re.sub(r'"vMenu\.[A-Za-z0-9.]+"', '"nMenu.%s"' % extra, line).split(' #')[0] + ' # ' + note)
             line = line.replace('vMenu.', 'nMenu.')
             if perm in UNSUPPORTED_ACES:
                 if not line.lstrip().startswith('#'):
@@ -152,6 +159,8 @@ def main():
             elif perm in PARTIAL_ACES:
                 line = '%s # %s' % (line, PARTIAL_ACES[perm])
             out.append(line)
+            out.extend(pending)
+            pending.clear()
             continue
         # Comments and the rest: vMenu's wording, renamed; its docs links point at vMenu.
         line = line.replace('https://docs.vespura.com/vmenu/configuration', 'README.md')

@@ -353,6 +353,16 @@ nMenu.AddModule('vehicle', 10, function(section)
                         nMenu.Notify('License plate text set.')
                     end)
             end
+            if A('VehicleOptions.RemoveTracker') then
+                UI.Button(menu, 'Remove Tracker', 'Take the tracker out of your vehicle (a mod shop won\'t service a '
+                    .. 'tracked vehicle).', function()
+                        local veh = nMenu.RequireDriver()
+                        if not veh then return end
+                        local V = nMenu.Vehicles
+                        if V.Fitted(veh, nMenu.Joaat('tracker')) == 0 then return nMenu.Notify('No tracker on this vehicle.') end
+                        if V.RemoveTracker(veh) then nMenu.Notify('Tracker removed.') else nMenu.Notify('~r~The game kept the tracker.') end
+                    end)
+            end
             if A('VehicleOptions.NoSiren') then
                 UI.SettingCheck(menu, 'Disable Siren', 'Mutes your vehicle\'s siren.', 'vehicle.nosiren', false, function(on)
                     local veh = nMenu.DrivenVehicle()
