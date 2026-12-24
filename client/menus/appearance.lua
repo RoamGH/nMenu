@@ -329,6 +329,78 @@ local function typesMenu(groups)
     end
 end
 
+-- Worn Items (the trainer's Remove clothing, creator.rs removal_rows): everything the game says the player wears,
+-- not only catalogue pieces, so pieces nMenu has no list for (NPC earrings and other piercings) can be seen and taken
+-- off. Faces, hair, body, makeup and the shape controls are left out (Appearance and Body change those).
+local SLOT_NAMES = { [0x1B2AE76C] = 'Piercings' }
+for _, st in ipairs(SLOT_TYPES) do SLOT_NAMES[st[1]] = st[2] end
+local appearanceSlots
+local function isAppearance(item)
+    local cat = L.Catalogue()
+    if not appearanceSlots then
+        appearanceSlots = {}
+        for _, g in ipairs({ 'female', 'male' }) do
+            for _, kind in ipairs(L.APPEARANCE) do
+                for _, e in ipairs(cat[g][kind] or {}) do appearanceSlots[L.Slot(e[1])] = true end
+            end
+        end
+        for _, s in pairs(cat.slots or {}) do appearanceSlots[s] = true end
+        for layer in pairs(cat.shapeLayers or {}) do appearanceSlots[layer] = true end
+        if cat.hairExtra then appearanceSlots[cat.hairExtra] = true end
+        if cat.hairColour then appearanceSlots[cat.hairColour] = true end
+        appearanceSlots[0] = nil
+    end
+    if cat.sliderOf[item] or cat.cosmeticSet[item] then return true end
+    for _, g in ipairs({ 'female', 'male' }) do
+        local hit = cat.byItem[g][item]
+        if hit then return not L.IsClothing(hit.kind) end
+    end
+    return appearanceSlots[L.Slot(item)] == true
+end
+
+local function wornItemsMenu(menu)
+    if not catalogue() then return end
+    local cat, g = L.Catalogue(), currentGender()
+    local other = g == 'male' and 'female' or 'male'
+    local worn = L.Worn(PlayerPedId())
+    if not worn then
+        UI.Disabled(menu, 'The game did not say what you wear')
+    else
+        local rows = {}
+        for _, item in ipairs(worn) do
+            if not isAppearance(item) then
+                local slot = L.Slot(item)
+                local side = cat.byItem[g][item] and g or (cat.byItem[other][item] and other)
+                local hit = side and cat.byItem[side][item]
+                local e = hit and cat[side][hit.kind][hit.index]
+                local typeName = SLOT_NAMES[slot] or (hit and L.KINDS[hit.kind]) or 'Other piece'
+                rows[#rows + 1] = { item = item, type = typeName, name = e and e[3] }
+            end
+        end
+        table.sort(rows, function(a, b)
+            if a.type ~= b.type then return a.type < b.type end
+            return (a.name or '') < (b.name or '')
+        end)
+        for _, r in ipairs(rows) do
+            local label = r.type .. ' - ' .. (r.name or ('%08X'):format(r.item))
+            if #label > 40 then label = label:sub(1, 37) .. '...' end
+            UI.Button(menu, label, ('Take off %s (item %08X). Press Enter.'):format(r.name or ('this ' .. r.type:lower()
+                .. ' piece (nMenu has no name for it)'), r.item), function()
+                local ok, err = L.Apply({ removeItems = { [r.item] = true } })
+                report(ok, err, (r.name or r.type) .. ' taken off.')
+                UI.Refresh(menu)
+            end)
+        end
+        if #rows == 0 then UI.Disabled(menu, 'No clothing worn') end
+    end
+    UI.Button(menu, 'Refresh', 'Read what you are wearing again.', function() UI.Refresh(menu) end)
+end
+
+local function wornItemsRow(menu)
+    UI.Sub(menu, 'Worn Items', 'Everything you have on, including pieces nMenu has no list for (like earrings). Press '
+        .. 'one to take it off.', wornItemsMenu)
+end
+
 local function genderRow(menu, after)
     local sides = { 'Female', 'Male' }
     UI.List(menu, 'Wardrobe', sides, currentGender() == 'male' and 2 or 1,
@@ -368,6 +440,7 @@ local function editMenu(prefix, entry, clothingOnly)
         if clothingOnly then
             if not catalogue() then return end
             genderRow(sub, function() UI.Refresh(sub) end)
+            wornItemsRow(sub)
             typesMenu({ 'clothes', 'props' })(sub)
             UI.Button(sub, 'Save Changes', 'Save what you are wearing as ' .. entry.name .. '.', function()
                 saveOver(prefix, entry, true)
@@ -471,6 +544,7 @@ nMenu.AddModule('player', 30, function(section)
                 UI.Sub(menu, 'Ped Customization', 'Change the clothes and accessories your character wears.', function(sub)
                     if not catalogue() then return end
                     genderRow(sub, function() UI.Refresh(sub) end)
+                    wornItemsRow(sub)
                     typesMenu({ 'clothes', 'props' })(sub)
                 end)
             end
@@ -686,6 +760,7 @@ creatorMenu = function(menu, editing)
     UI.Sub(menu, 'Appearance', 'Face, skin, eyes, hair, facial hair and makeup.', kindsMenu(L.APPEARANCE))
     UI.Sub(menu, 'Clothes', 'Tops, jackets, bottoms, swimwear, socks and shoes, by type.', typesMenu({ 'clothes' }))
     UI.Sub(menu, 'Props', 'Hats, helmets, masks, glasses, headphones, jewellery and gloves, by type.', typesMenu({ 'props' }))
+    wornItemsRow(menu)
     UI.Disabled(menu, 'Face Shape', 'Not available: GTA VI faces are whole head pieces (pick one under Appearance); there are '
         .. 'no face sliders.')
     UI.Sub(menu, 'Body', 'Skin tone, body pieces, build and body controls.', bodyMenu)
