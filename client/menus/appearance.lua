@@ -148,6 +148,14 @@ local SLOT_TYPES = {
     { 0x0C065C44, 'Bracelets', 'props' },
     { 0x259C49AF, 'Rings', 'props' },
     { 0xF5DA1B9E, 'Gloves', 'props' },
+    { 0x1B2AE76C, 'Earrings', 'piercings' },
+    { 0xCC2298F7, 'Earlobe', 'piercings' },
+    { 0x3F69BB8E, 'Left Ear', 'piercings' },
+    { 0x93D0787E, 'Right Ear', 'piercings' },
+    { 0xDF1E409B, 'Nose', 'piercings' },
+    { 0xC003799B, 'Left Brow', 'piercings' },
+    { 0x5C2426FA, 'Right Brow', 'piercings' },
+    { 0x0F327CC6, 'Face', 'piercings' },
 }
 local PROP_KINDS = {}
 for _, kind in ipairs(L.PROPS) do PROP_KINDS[kind] = true end
@@ -332,8 +340,8 @@ end
 -- Worn Items (the trainer's Remove clothing, creator.rs removal_rows): everything the game says the player wears,
 -- not only catalogue pieces, so pieces nMenu has no list for (NPC earrings and other piercings) can be seen and taken
 -- off. Faces, hair, body, makeup and the shape controls are left out (Appearance and Body change those).
-local SLOT_NAMES = { [0x1B2AE76C] = 'Piercings' }
-for _, st in ipairs(SLOT_TYPES) do SLOT_NAMES[st[1]] = st[2] end
+local SLOT_NAMES = {}
+for _, st in ipairs(SLOT_TYPES) do SLOT_NAMES[st[1]] = st[3] == 'piercings' and (st[2] .. ' Piercing') or st[2] end
 local appearanceSlots
 local function isAppearance(item)
     local cat = L.Catalogue()
@@ -396,6 +404,11 @@ local function wornItemsMenu(menu)
     UI.Button(menu, 'Refresh', 'Read what you are wearing again.', function() UI.Refresh(menu) end)
 end
 
+local function piercingsRow(menu)
+    UI.Sub(menu, 'Piercings', 'Earrings, ear, nose, brow and face piercings, by where they go. Pieces in different '
+        .. 'places are worn together.', typesMenu({ 'piercings' }))
+end
+
 local function wornItemsRow(menu)
     UI.Sub(menu, 'Worn Items', 'Everything you have on, including pieces nMenu has no list for (like earrings). Press '
         .. 'one to take it off.', wornItemsMenu)
@@ -441,6 +454,7 @@ local function editMenu(prefix, entry, clothingOnly)
             if not catalogue() then return end
             genderRow(sub, function() UI.Refresh(sub) end)
             wornItemsRow(sub)
+            piercingsRow(sub)
             typesMenu({ 'clothes', 'props' })(sub)
             UI.Button(sub, 'Save Changes', 'Save what you are wearing as ' .. entry.name .. '.', function()
                 saveOver(prefix, entry, true)
@@ -545,6 +559,7 @@ nMenu.AddModule('player', 30, function(section)
                     if not catalogue() then return end
                     genderRow(sub, function() UI.Refresh(sub) end)
                     wornItemsRow(sub)
+                    piercingsRow(sub)
                     typesMenu({ 'clothes', 'props' })(sub)
                 end)
             end
@@ -760,6 +775,7 @@ creatorMenu = function(menu, editing)
     UI.Sub(menu, 'Appearance', 'Face, skin, eyes, hair, facial hair and makeup.', kindsMenu(L.APPEARANCE))
     UI.Sub(menu, 'Clothes', 'Tops, jackets, bottoms, swimwear, socks and shoes, by type.', typesMenu({ 'clothes' }))
     UI.Sub(menu, 'Props', 'Hats, helmets, masks, glasses, headphones, jewellery and gloves, by type.', typesMenu({ 'props' }))
+    piercingsRow(menu)
     wornItemsRow(menu)
     UI.Disabled(menu, 'Face Shape', 'Not available: GTA VI faces are whole head pieces (pick one under Appearance); there are '
         .. 'no face sliders.')

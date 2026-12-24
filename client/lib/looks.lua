@@ -21,14 +21,14 @@ L.KINDS = {
     eyecaps = 'Eye Details', brows = 'Eyebrows', lashes = 'Eyelashes', teeth = 'Teeth', beard = 'Facial Hair',
     hair = 'Hair', barber = 'Hairstyle', haircolour = 'Hair Colour', makeup = 'Makeup', tops = 'Tops',
     bottoms = 'Bottoms', underwear = 'Underwear', shoes = 'Shoes', bags = 'Bags', other = 'Other Clothing',
-    hats = 'Hats', glasses = 'Glasses', jewellery = 'Jewellery',
+    hats = 'Hats', glasses = 'Glasses', jewellery = 'Jewellery', piercings = 'Piercings',
 }
 L.APPEARANCE = { 'heads', 'skintone', 'bodyuppers', 'bodylowers', 'eyes', 'eyecaps', 'brows', 'lashes', 'teeth', 'beard',
     'hair', 'barber', 'haircolour', 'makeup' }
 L.CLOTHES = { 'tops', 'bottoms', 'underwear', 'shoes', 'bags', 'other' }
-L.PROPS = { 'hats', 'glasses', 'jewellery' }
+L.PROPS = { 'hats', 'glasses', 'jewellery', 'piercings' }
 local CLOTHING = { tops = true, bottoms = true, underwear = true, shoes = true, bags = true, other = true, hats = true,
-    glasses = true, jewellery = true }
+    glasses = true, jewellery = true, piercings = true }
 function L.IsClothing(kind) return CLOTHING[kind] == true end
 
 -- Ped models whose catalogue side is known (CHARACTER.md section 2; the story models for reference).

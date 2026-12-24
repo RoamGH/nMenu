@@ -1,9 +1,11 @@
 """Builds nMenu's appearance catalogue (data/appearance.json) for Player Appearance and MP Ped Customization.
 
-    python -I tools/gen_appearance.py [KITS_TXT] [CREATOR_JSON]
+    python -I tools/gen_appearance.py [KITS_TXT] [CREATOR_JSON] [WARDROBE_JSON]
 
 KITS_TXT is gta6-trainer-kits.txt and CREATOR_JSON gta6-trainer-creator.json, both written by GTA VI Save Editor from
-the player's own game files (defaults: %LOCALAPPDATA%/VODKA/mods, where the trainer keeps them). Roam.asi's packed
+the player's own game files (defaults: %LOCALAPPDATA%/VODKA/mods, where the trainer keeps them). WARDROBE_JSON is the
+save editor's wardrobe catalogue (src/Gta6SaveEditor.Core/Data/wardrobe.json): the game's piercings (earrings, ear,
+nose, brow and face), which the trainer's kit list doesn't have, come from it as the kind "piercings". Roam.asi's packed
 looks catalogue (roam-asi/src/looks/catalog.bin) is made from the same creator file.
 
 A look in GTA VI is a list of kit keys (item | state << 32): faces, eyes, hair, makeup, body skin, the 35 face and
@@ -38,16 +40,20 @@ OUT = os.path.join(HERE, '..', 'data', 'appearance.json')
 MODS = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~/AppData/Local')), 'VODKA', 'mods')
 KITS = sys.argv[1] if len(sys.argv) > 1 else os.path.join(MODS, 'gta6-trainer-kits.txt')
 CREATOR = sys.argv[2] if len(sys.argv) > 2 else os.path.join(MODS, 'gta6-trainer-creator.json')
+WARDROBE = sys.argv[3] if len(sys.argv) > 3 else os.path.expanduser(
+    '~/.t3/projects/gta6saveeditor/src/Gta6SaveEditor.Core/Data/wardrobe.json')
 
 GENDER = {'lucia': 'female', 'jason': 'male'}
 KINDS = ['heads', 'skintone', 'bodyuppers', 'bodylowers', 'eyes', 'eyecaps', 'brows', 'lashes', 'teeth', 'hair',
          'barber', 'haircolour', 'beard', 'makeup', 'tops', 'bottoms', 'shoes', 'underwear', 'bags', 'other', 'hats',
-         'glasses', 'jewellery']
+         'glasses', 'jewellery', 'piercings']
 SHAPE_STATE = 0x44E21C90
 HAIR_EXTRA = 0x5438003C
 HAIR_COLOUR = 0x83BC550A
 MAX_DONORS = 2
-CLOTHING = {'tops', 'bottoms', 'shoes', 'underwear', 'bags', 'other', 'hats', 'glasses', 'jewellery'}
+CLOTHING = {'tops', 'bottoms', 'shoes', 'underwear', 'bags', 'other', 'hats', 'glasses', 'jewellery', 'piercings'}
+CLOTHING_STATE = 0x44E21C90  # the state the kit list gives every wardrobe piece
+WARDROBE_WHO = {'L': 'female', 'J': 'male'}
 
 # clothing.rs COLOURS: name, colour tag (0xe60617ae), menu chip RGB.
 COLOURS = [
@@ -173,6 +179,24 @@ def main():
                 sub = style_label.get((slots.get(item, 0), style), style_table['fallback'])
                 pal = palettes.get(item)
                 garment[str(item)] = [index(subtypes, sub), index(colours, colour(tag, name, pal[0] if pal else None))]
+    # Piercings (the save editor's wardrobe catalogue, category "piercings", named by its labels).
+    with open(WARDROBE, encoding='utf-8') as f:
+        wardrobe = json.load(f)
+    for w in wardrobe['items']:
+        name = wardrobe['labels'].get(w['id'])
+        if w.get('cat') != 'piercings' or not name:
+            continue
+        item = int(w['id'], 16)
+        for code in w.get('c', ''):
+            g = WARDROBE_WHO.get(code)
+            if not g or (g, item, CLOTHING_STATE) in seen:
+                continue
+            seen.add((g, item, CLOTHING_STATE))
+            pieces[g].setdefault('piercings', []).append([item, si(CLOTHING_STATE), name, slot_of(item)])
+            used_items.add(item)
+            if str(item) not in garment:
+                pal = palettes.get(item)
+                garment[str(item)] = [index(subtypes, 'Piercings'), index(colours, colour(0, name, pal[0] if pal else None))]
     for g in pieces.values():
         for lst in g.values():
             lst.sort(key=lambda k: k[2].lower())
